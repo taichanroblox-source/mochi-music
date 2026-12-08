@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f7f2e9">
+<title>mochi-music</title>
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<div class="layout">
+<aside class="sidebar">
+<a class="brand" href="/"><img src="/static/icon.svg" alt="" width="34" height="34"> mochi<span>music</span></a>
+<p class="nav-title">メニュー</p>
+<nav aria-label="メインメニュー">
+<button data-view="all" aria-current="page"><span>⌂</span> ホーム</button>
+<button data-view="favorites"><span>♡</span> お気に入り</button>
+<button data-view="playlists"><span>♫</span> プレイリスト</button>
+<button data-view="history"><span>◷</span> 履歴</button>
+<button data-view="offline"><span>↓</span> オフライン</button>
+</nav>
+<a class="admin-link" href="/admin">管理画面 ↗</a>
+</aside>
+<main>
+<header class="top">
+<label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="曲やアーティストを検索" aria-label="曲やアーティストを検索"></label>
+<button id="theme" class="outline" type="button" aria-label="ダークモードを切り替え">◐</button>
+</header>
+<section id="hero" class="hero">
+<div class="hero-copy">
+<p class="eyebrow">MOCHI MUSIC</p>
+<h1>好きな音を、<br>いつもの場所で。</h1>
+<p>気になる曲を見つけて、あなただけの<br class="desktop"> ライブラリをつくろう。</p>
+<button id="discover" type="button">曲をさがす <span aria-hidden="true">↘</span></button>
+</div>
+<div class="art" aria-hidden="true"><div class="record"><i></i></div><span class="sparkle">✦</span><span class="dot"></span></div>
+</section>
+<section class="library" aria-labelledby="section-title">
+<div class="section-head"><h2 id="section-title" tabindex="-1">最近追加された曲</h2><span id="count"></span></div>
+<div id="playlist-tools" hidden>
+<form id="new-playlist"><input name="name" maxlength="60" placeholder="プレイリスト名" aria-label="プレイリスト名" required><button>作成</button></form>
+<div id="playlist-list"></div>
+</div>
+<div id="tracks"></div>
+</section>
+<p id="notice" role="status" hidden></p>
+</main>
+</div>
+<footer class="player" aria-label="音楽プレーヤー">
+<audio id="audio" preload="metadata"></audio>
+<div class="now"><div id="now-cover" class="cover" aria-hidden="true">♫</div><div><strong id="now-title">曲を選んでね</strong><small id="now-artist">mochi-music</small></div></div>
+<div class="transport">
+<div class="controls"><button id="previous" aria-label="前の曲">|◀</button><button id="back" aria-label="10秒戻す">↶<small>10</small></button><button id="play" aria-label="再生">▶</button><button id="forward" aria-label="10秒進める">↷<small>10</small></button><button id="next" aria-label="次の曲">▶|</button></div>
+<div class="timeline"><span id="elapsed">0:00</span><input id="seek" type="range" min="0" max="0" step="0.1" value="0" disabled aria-label="再生位置"><span id="duration">0:00</span></div>
+</div>
+<div class="settings"><button id="shuffle" aria-pressed="false" aria-label="シャッフル">⤨</button><button id="repeat" aria-label="リピートなし">↻</button><input id="volume" type="range" min="0" max="1" step="0.01" value="1" aria-label="音量"></div>
+</footer>
+<dialog id="playlist-dialog"><form method="dialog"><h2>プレイリストに追加</h2><label>保存先 <select id="playlist-select"></select></label><div class="dialog-actions"><button value="cancel" class="outline">キャンセル</button> <button value="add">追加</button></div></form></dialog>
+</body>
+</html>

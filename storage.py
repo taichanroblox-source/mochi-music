@@ -1,0 +1,163 @@
+import shutil
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
+
+from flask import Response, abort, request, send_file
+from werkzeug.exceptions import RequestedRangeNotSatisfiable
+from werkzeug.http import parse_range_header
+from werkzeug.utils import secure_filename
+
+
+class Catalog:
+    def __init__(self, url, path):
+        self.url = url
+        self.path = path
+
+    @contextmanager
+    def connect(self):
+        if self.url:
+            import psycopg
+            from psycopg.rows import dict_row
+
+            with psycopg.connect(self.url, row_factory=dict_row, connect_timeout=8) as db:
+                yield db
+        else:
+            db = sqlite3.connect(self.path)
+            db.row_factory = sqlite3.Row
+            try:
+                with db:
+                    yield db
+            finally:
+                db.close()
+
+    def run(self, sql, args=(), fetch=False):
+        with self.connect() as db:
+            cursor = db.execute(sql.replace("?", "%s") if self.url else sql, args)
+            if fetch:
+                return [dict(row) for row in cursor.fetchall()]
+
+    def initialize(self):
+        self.run("""
+            CREATE TABLE IF NOT EXISTS tracks (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                artist TEXT NOT NULL,
+                duration DOUBLE PRECISION NOT NULL,
+                cover TEXT,
+                created_at TEXT NOT NULL
+            )
+        """)
+
+    def list_tracks(self):
+        return self.run("SELECT * FROM tracks ORDER BY created_at DESC, id DESC", fetch=True)
+
+    def get(self, track_id):
+        rows = self.run("SELECT * FROM tracks WHERE id = ?", (track_id,), fetch=True)
+        return rows[0] if rows else None
+
+    def insert(self, track_id, title, artist, duration, cover):
+        self.run(
+            "INSERT INTO tracks (id,title,artist,duration,cover,created_at) VALUES (?,?,?,?,?,?)",
+            (track_id, title, artist, duration, cover, datetime.now(timezone.utc).isoformat()),
+        )
+
+    def edit(self, track_id, title, artist):
+        self.run("UPDATE tracks SET title = ?, artist = ? WHERE id = ?", (title, artist, track_id))
+
+    def delete(self, track_id):
+        self.run("DELETE FROM tracks WHERE id = ?", (track_id,))
+
+
+class LocalMedia:
+    def __init__(self, directory):
+        self.directory = directory / "media"
+        self.directory.mkdir(exist_ok=True)
+
+    def put(self, key, path, mime):
+        shutil.copyfile(path, self.directory / key)
+
+    def delete(self, key):
+        (self.directory / key).unlink(missing_ok=True)
+
+    def response(self, key, mime, filename=None):
+        path = self.directory / key
+        if not path.is_file():
+            abort(404)
+        size = path.stat().st_size
+        try:
+            result = send_file(path, mimetype=mime, as_attachment=bool(filename),
+                               download_name=filename, max_age=0)
+        except RequestedRangeNotSatisfiable:
+            return Response(status=416, headers={
+                "Content-Range": f"bytes */{size}", "Accept-Ranges": "bytes",
+            })
+        result.headers["Accept-Ranges"] = "bytes"
+        return result
+
+
+class R2Media:
+    def __init__(self, config):
+        import boto3
+        from botocore.config import Config
+
+        self.bucket = config["R2_BUCKET"]
+        self.client = boto3.client(
+            "s3", endpoint_url=config["R2_ENDPOINT"], region_name="auto",
+            aws_access_key_id=config["R2_ACCESS_KEY_ID"],
+            aws_secret_access_key=config["R2_SECRET_ACCESS_KEY"],
+            config=Config(connect_timeout=5, read_timeout=20),
+        )
+
+    def put(self, key, path, mime):
+        with path.open("rb") as source:
+            self.client.put_object(Bucket=self.bucket, Key=key, Body=source, ContentType=mime)
+
+    def delete(self, key):
+        self.client.delete_object(Bucket=self.bucket, Key=key)
+
+    def response(self, key, mime, filename=None):
+        from urllib.parse import quote
+
+        from botocore.exceptions import ClientError
+
+        params = {"Bucket": self.bucket, "Key": key}
+        try:
+            meta = self.client.head_object(**params)
+            size = meta["ContentLength"]
+            start, end, status = 0, size, 200
+            raw_range = request.headers.get("Range")
+            if_range = request.headers.get("If-Range")
+            if raw_range and (not if_range or if_range == meta.get("ETag")):
+                parsed = parse_range_header(raw_range)
+                interval = parsed.range_for_length(size) if parsed else None
+                if not interval:
+                    return Response(status=416, headers={
+                        "Accept-Ranges": "bytes", "Content-Range": f"bytes */{size}",
+                    })
+                start, end = interval
+                params["Range"] = f"bytes={start}-{end - 1}"
+                status = 206
+            headers = {
+                "Content-Length": str(end - start), "Accept-Ranges": "bytes",
+                "ETag": meta["ETag"], "Cache-Control": "no-cache",
+            }
+            if status == 206:
+                headers["Content-Range"] = f"bytes {start}-{end - 1}/{size}"
+            if filename:
+                fallback = secure_filename(filename.removesuffix(".mp3")) or "track"
+                headers["Content-Disposition"] = (
+                    f'attachment; filename="{fallback}.mp3"; filename*=UTF-8\'\'{quote(filename, safe="")}'
+                )
+            if request.method == "HEAD":
+                response = Response(status=status, headers=headers, mimetype=mime)
+                response.automatically_set_content_length = False
+                return response
+            body = self.client.get_object(**params)["Body"]
+        except ClientError as error:
+            if error.response["Error"]["Code"] in {"404", "NoSuchKey", "NotFound"}:
+                abort(404)
+            raise
+        response = Response(body.iter_chunks(64 * 1024), status=status, headers=headers, mimetype=mime)
+        response.call_on_close(body.close)
+        return response

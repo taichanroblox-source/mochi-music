@@ -1,0 +1,127 @@
+from io import BytesIO
+from unittest.mock import Mock
+
+import pytest
+from botocore.response import StreamingBody
+from werkzeug.security import generate_password_hash
+
+from app import create_app
+from storage import R2Media
+
+# MPEG-1 Layer III, 128 kbps, 44.1 kHz frames with silent main data.
+MP3_BYTES = (bytes.fromhex("fffb9064") + bytes(413)) * 50
+
+
+@pytest.fixture
+def app(tmp_path):
+    return create_app({
+        "TESTING": True,
+        "SECRET_KEY": "testing-only",
+        "DATA_DIR": tmp_path,
+        "ADMIN_PASSWORD_HASH": generate_password_hash("test-password", method="pbkdf2:sha256"),
+    })
+
+
+@pytest.fixture
+def client(app):
+    return app.test_client()
+
+
+def token(client):
+    with client.session_transaction() as session:
+        return session["csrf"]
+
+
+def login(client):
+    assert client.get("/admin/login").status_code == 200
+    assert client.post("/admin/login", data={
+        "csrf": token(client), "password": "test-password",
+    }).status_code == 302
+    client.get("/admin")
+    return token(client)
+
+
+def upload(client, csrf, *, audio=MP3_BYTES, rights="yes"):
+    return client.post("/admin/tracks", data={
+        "csrf": csrf,
+        "title": "おもちの朝",
+        "artist": "mochi",
+        "rights": rights,
+        "audio": (BytesIO(audio), "example.mp3"),
+    })
+
+
+def test_public_shell(client):
+    assert "mochi-music" in client.get("/").get_data(as_text=True)
+    assert client.get("/api/tracks").json == []
+    assert client.get("/sw.js").status_code == 200
+    for size in (192, 512):
+        assert client.get(f"/static/icon-{size}.png").mimetype == "image/png"
+
+
+def test_auth_and_csrf(client):
+    assert client.post("/admin/tracks").location == "/admin/login"
+    login_page = client.get("/admin/login")
+    assert login_page.headers["Cache-Control"] == "no-store"
+    assert client.post("/admin/login", data={"password": "test-password"}).status_code == 400
+    assert client.post("/admin/login", data={"csrf": token(client), "password": "wrong"}).status_code == 401
+    csrf = login(client)
+    assert client.post("/admin/tracks", data={"csrf": "wrong"}).status_code == 400
+    assert client.post("/admin/logout", data={"csrf": csrf}).status_code == 302
+    assert client.get("/admin").location == "/admin/login"
+
+
+def test_upload_requires_mp3_and_rights(client):
+    csrf = login(client)
+    assert upload(client, csrf, audio=b"not mp3").status_code == 400
+    assert upload(client, csrf, rights="no").status_code == 400
+    assert client.get("/api/tracks").json == []
+
+
+def test_catalog_media_edit_and_delete(client):
+    csrf = login(client)
+    assert upload(client, csrf).status_code == 303
+    [track] = client.get("/api/tracks").json
+    assert track["title"] == "おもちの朝"
+    root = "/media/" + track["id"]
+    assert client.get(root + "/audio").data == MP3_BYTES
+    headers = client.head(root + "/audio").headers
+    assert headers["Content-Length"] == str(len(MP3_BYTES))
+    assert headers["Accept-Ranges"] == "bytes"
+    for value, data in (("bytes=4-9", MP3_BYTES[4:10]), ("bytes=-4", MP3_BYTES[-4:])):
+        partial = client.get(root + "/audio", headers={"Range": value})
+        assert partial.status_code == 206
+        assert partial.data == data
+        assert partial.headers["Content-Range"].endswith(f"/{len(MP3_BYTES)}")
+    unsatisfiable = client.get(root + "/audio", headers={"Range": "bytes=50000-"})
+    assert unsatisfiable.status_code == 416
+    assert unsatisfiable.headers["Content-Range"] == f"bytes */{len(MP3_BYTES)}"
+    download = client.get(root + "/download")
+    assert download.headers["Content-Disposition"].startswith("attachment;")
+    assert "filename*=" in download.headers["Content-Disposition"]
+    assert download.data == MP3_BYTES
+    assert client.post(f"/admin/tracks/{track['id']}/edit", data={
+        "csrf": csrf, "title": "夕方", "artist": "mochi",
+    }).status_code == 303
+    assert client.get("/api/tracks").json[0]["title"] == "夕方"
+    assert client.post(f"/admin/tracks/{track['id']}/delete", data={"csrf": csrf}).status_code == 303
+    assert client.get(root + "/audio").status_code == 404
+
+
+def test_r2_requests_only_the_requested_range(app):
+    media = R2Media.__new__(R2Media)
+    media.bucket = "private"
+    media.client = Mock()
+    media.client.head_object.return_value = {"ContentLength": 10, "ETag": '"one"'}
+    media.client.get_object.return_value = {"Body": StreamingBody(BytesIO(b"789"), 3)}
+    with app.test_request_context(headers={"Range": "bytes=-3"}):
+        response = media.response("id.mp3", "audio/mpeg")
+        assert response.status_code == 206
+        assert response.headers["Content-Range"] == "bytes 7-9/10"
+        assert response.get_data() == b"789"
+        response.close()
+    media.client.get_object.assert_called_once_with(Bucket="private", Key="id.mp3", Range="bytes=7-9")
+    with app.test_request_context(method="HEAD"):
+        response = media.response("id.mp3", "audio/mpeg")
+        assert response.headers["Content-Length"] == "10"
+    assert media.client.get_object.call_count == 1

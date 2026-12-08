@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>管理画面 | mochi-music</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main class="admin">
+<a class="brand" href="/"><img src="/static/icon.svg" alt="" width="34" height="34"> mochi<span>music</span></a>
+<h1>管理画面</h1>
+{% if login %}
+<form class="panel" action="{{ url_for('login') }}" method="post">
+<h2>管理者ログイン</h2>
+<input type="hidden" name="csrf" value="{{ csrf }}">
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<label>パスワード<input type="password" name="password" required maxlength="256" autocomplete="current-password"></label>
+<button>ログイン</button>
+</form>
+{% else %}
+<form class="panel" action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data">
+<h2>曲を登録</h2>
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<label>曲名<input name="title" required maxlength="160"></label>
+<label>アーティスト<input name="artist" required maxlength="160"></label>
+<label>MP3（45 MiBまで）<input type="file" name="audio" accept=".mp3,audio/mpeg" required></label>
+<label>ジャケット画像（任意）<input type="file" name="cover" accept="image/jpeg,image/png,image/webp"></label>
+<label class="rights"><input type="checkbox" name="rights" value="yes" required> 配信とMP3再配布の許諾を得ている</label>
+<button>公開する</button>
+</form>
+<h2>公開中の曲</h2>
+{% for track in tracks %}
+<article class="panel">
+<form action="{{ url_for('edit', track_id=track.id) }}" method="post">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<label>曲名<input name="title" required maxlength="160" value="{{ track.title }}"></label>
+<label>アーティスト<input name="artist" required maxlength="160" value="{{ track.artist }}"></label>
+<button>更新</button>
+</form>
+<details><summary>削除</summary>
+<form action="{{ url_for('delete', track_id=track.id) }}" method="post">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<p>ライブラリからこの曲を削除するよ。</p><button>曲を削除</button>
+</form></details>
+</article>
+{% else %}<p>まだ曲が登録されていないよ。</p>{% endfor %}
+<form action="{{ url_for('logout') }}" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="outline">ログアウト</button></form>
+{% endif %}
+</main>
+</body>
+</html>
