@@ -26,7 +26,7 @@ flask --app app run
 ## Render・Neon・Supabase Storage にデプロイ
 
 1. [NeonでPostgreSQLを作り](https://neon.com/docs/connect/connect-from-any-app)、Connect画面で接続文字列を控える。接続文字列に含まれるSSLのオプションを維持する。
-2. [Supabase Storageで非公開バケットを作る](https://supabase.com/docs/guides/storage/buckets/creating-buckets)。Storage SettingsでS3接続を有効にし、[S3アクセスキーを作る](https://supabase.com/docs/guides/storage/s3/authentication)。画面に表示されるエンドポイント・リージョン・Access Key ID・Secret Access Keyを控える。MP3とジャケットを両方保存するので、ファイル形式を制限する場合は `audio/mpeg` と `image/jpeg` を許可する。45 MiBの音源を登録する場合は、プロジェクトとバケットの上限を45 MiB以上に設定する。ブラウザはFlask経由で再生する。
+2. [Supabase Storageで非公開バケットを作る](https://supabase.com/docs/guides/storage/buckets/creating-buckets)。Storage SettingsでS3接続を有効にし、[S3アクセスキーを作る](https://supabase.com/docs/guides/storage/s3/authentication)。画面に表示されるエンドポイント・リージョン・Access Key ID・Secret Access Keyを控える。MP3とジャケットを両方保存するので、ファイル形式を制限する場合は `audio/mpeg` と `image/jpeg` を許可する。45 MiBの音源を登録する場合は、プロジェクトとバケットの上限を45 MiB以上に設定する。PWAが有効なブラウザでは、再生時にFlaskが対象のMP3だけのS3署名URLを発行する。期限は5分で、期限切れやCORSの制限で取得できない場合はFlask経由に切り替わる。直接配信にはStorageがサイトのオリジンからのCORS取得を許可し、Range応答で `Content-Range` を公開している必要がある。
 3. 上のコマンドで管理者パスワードのハッシュを作る。管理者アカウントは1つで、推測しにくい固有のパスワードを使う。
 4. [Render Blueprint](https://render.com/docs/blueprint) を作成してこのリポジトリを選ぶ。以下の値をRenderの環境変数に登録する。起動時にテーブルがなければ自動作成される。
 
@@ -65,3 +65,8 @@ curl -sS -D - -o /dev/null -H 'Range: bytes=0-1023' \
 ```
 
 Chromeなどでホームを開いてService Workerが有効になったら、曲の「⇩」を押す。ブラウザをオフラインにしてホームを再読込し、「オフライン」から再生・シークできることを確認する。PWAのインストールは対応ブラウザのメニューから行える。公開後に曲を削除しても、利用者の端末にすでに保存されたMP3は残る。
+
+### 再読み込みとオフライン
+
+- 2回目以降はPWAの画面と直近の曲一覧を端末から表示し、曲一覧は裏で更新する。画面のファイルを変更して配信するときは `static/sw.js` の `shell` のバージョンを上げる。
+- ジャケットは表示に応じて取得し、最大160件を端末に保存する。Renderが応答しない間も、保存済みのジャケットと「オフライン保存」した曲を使える。通常のストリーミングではMP3をオフライン用に保存しない。

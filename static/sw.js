@@ -1,18 +1,24 @@
 'use strict';
 
-const shell = 'mochi-shell-v1';
+// Bump the shell version when deploying changes to its files.
+const shell = 'mochi-shell-v2';
+const coverCache = 'mochi-covers-v1';
+const coverLimit = 160;
 const audioCache = 'mochi-audio-v1';
 const assets = ['/', '/static/style.css', '/static/app.js', '/static/manifest.webmanifest',
   '/static/icon.svg', '/static/icon-192.png', '/static/icon-512.png'];
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(shell).then(cache => cache.addAll(assets)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(shell).then(cache => cache.addAll(assets.map(path => new Request(path, {cache: 'reload'})))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     for (const key of await caches.keys()) {
-      if (key.startsWith('mochi-shell-') && key !== shell) await caches.delete(key);
+      // Keep the v1 catalog available for users upgrading while Render is asleep.
+      if (key.startsWith('mochi-shell-') && key !== shell && key !== 'mochi-shell-v1') {
+        await caches.delete(key);
+      }
     }
     await self.clients.claim();
   })());
@@ -22,33 +28,111 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin || request.method !== 'GET') return;
-  if (url.pathname === '/api/tracks') {
-    event.respondWith(networkFirst(request));
-  } else if (assets.includes(url.pathname)) {
-    event.respondWith(networkFirst(request, url.pathname));
-  } else if (/^\/media\/[a-f0-9-]+\/(audio|cover|download)$/.test(url.pathname)) {
-    event.respondWith(savedMedia(request, url));
+  if (assets.includes(url.pathname)) {
+    event.respondWith((async () => {
+      try {
+        const saved = await (await caches.open(shell)).match(url.pathname);
+        if (saved) return saved;
+      } catch {}
+      return fetch(request);
+    })());
+  } else if (!url.searchParams.has('delivery') &&
+             /^\/media\/[a-f0-9-]+\/(audio|cover|download)$/.test(url.pathname)) {
+    event.respondWith(savedMedia(request, url, event));
   }
 });
 
-async function networkFirst(request, key = request) {
-  const cache = await caches.open(shell);
-  try {
-    const response = await fetch(request);
-    if (!response.ok) return await cache.match(key) || response;
-    try { await cache.put(key, response.clone()); } catch {}
-    return response;
-  } catch {
-    return await cache.match(key) || Response.error();
+let playbackTicket;
+
+async function getPlaybackTicket(path) {
+  if (playbackTicket?.path === path && playbackTicket.validUntil > Date.now()) {
+    return playbackTicket.value;
   }
+
+  const issuedAt = Date.now();
+  const entry = {path, validUntil: issuedAt + 2500};
+  playbackTicket = entry;
+  entry.value = (async () => {
+    const response = await fetch(path + '?delivery=direct', {
+      cache: 'no-store', signal: AbortSignal.timeout(2500),
+    });
+    if (!response.ok) return null;
+    const ticket = await response.json();
+    const url = new URL(ticket.url);
+    if (url.protocol !== 'https:' || !Number.isFinite(ticket.expires_in)) return null;
+    entry.validUntil = issuedAt + (ticket.expires_in - 30) * 1000;
+    return url.href;
+  })().catch(() => null);
+  return entry.value;
 }
 
-async function savedMedia(request, url) {
-  const cache = await caches.open(audioCache);
+async function streamAudio(request, path) {
+  const range = request.headers.get('Range');
+  const ifRange = request.headers.get('If-Range');
+  if (request.destination === 'audio' && !ifRange && (!range || /^bytes=\d+-\d*$/.test(range))) {
+    try {
+      const ticket = await getPlaybackTicket(path);
+      if (ticket) {
+        // Normal CORS fetch keeps the status and Range headers readable by the player.
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 2500);
+        const direct = await fetch(ticket, {
+          credentials: 'omit', cache: 'no-store', redirect: 'error',
+          headers: range ? {Range: range} : {},
+          signal: AbortSignal.any([request.signal, controller.signal]),
+        }).finally(() => clearTimeout(timeout));
+        if (direct.status === (range ? 206 : 200) &&
+            (!range || direct.headers.has('Content-Range')) &&
+            direct.headers.get('Content-Type')?.startsWith('audio/mpeg')) {
+          const headers = new Headers(direct.headers);
+          headers.set('Cache-Control', 'no-store');
+          if (range) headers.set('Accept-Ranges', 'bytes');
+          return new Response(direct.body, {status: direct.status, headers});
+        }
+        direct.body?.cancel().catch(() => {});
+        if (playbackTicket?.path === path) playbackTicket = undefined;
+      }
+    } catch {
+      // CORS, expired URLs and Storage errors can use the existing Flask route.
+    }
+  }
+  return fetch(request);
+}
+
+async function cachedCover(request, event) {
+  let cache;
+  try {
+    cache = await caches.open(coverCache);
+    const saved = await cache.match(request);
+    if (saved) return saved;
+  } catch {}
+
+  const response = await fetch(request);
+  if (cache && response.status === 200 && response.headers.get('Content-Type')?.startsWith('image/jpeg')) {
+    const copy = response.clone();
+    event.waitUntil((async () => {
+      await cache.put(request, copy);
+      const keys = await cache.keys();
+      await Promise.all(keys.slice(0, Math.max(0, keys.length - coverLimit)).map(key => cache.delete(key)));
+    })().catch(() => {}));
+  }
+  return response;
+}
+
+async function savedMedia(request, url, event) {
   const download = url.pathname.endsWith('/download');
+  const cover = url.pathname.endsWith('/cover');
   const key = download ? url.pathname.replace(/download$/, 'audio') : url.pathname;
-  const saved = await cache.match(key);
-  if (!saved) return fetch(request);
+  let saved;
+  try {
+    const cache = await caches.open(audioCache);
+    saved = cover ? await cache.match(request) || await cache.match(key) : await cache.match(key);
+  } catch {}
+  if (!saved) {
+    if (cover && url.searchParams.has('v')) return cachedCover(request, event);
+    if (url.pathname.endsWith('/audio')) return streamAudio(request, url.pathname);
+    return fetch(request);
+  }
 
   const headers = new Headers(saved.headers);
   const metadata = headers.get('X-Mochi-Track');
@@ -58,8 +142,9 @@ async function savedMedia(request, url) {
     const name = encodeURIComponent(track.title + '.mp3').replace(/['()]/g, c => '%' + c.charCodeAt(0).toString(16));
     headers.set('Content-Disposition', "attachment; filename*=UTF-8''" + name);
   }
+  const ifRange = request.headers.get('If-Range');
   const range = request.headers.get('Range');
-  if (!range) return new Response(saved.body, {headers});
+  if (!range || (ifRange && ifRange !== headers.get('ETag'))) return new Response(saved.body, {headers});
 
   const blob = await saved.blob();
   const size = blob.size;
@@ -68,6 +153,7 @@ async function savedMedia(request, url) {
     const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
     const end = match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
     if (start <= end && start < size) {
+      headers.set('Accept-Ranges', 'bytes');
       headers.set('Content-Range', 'bytes ' + start + '-' + end + '/' + size);
       headers.set('Content-Length', String(end - start + 1));
       return new Response(blob.slice(start, end + 1), {status: 206, headers});

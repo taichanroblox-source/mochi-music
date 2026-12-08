@@ -6,6 +6,7 @@ const seek = $('seek');
 const dialog = $('playlist-dialog');
 const prefix = 'mochi.';
 const audioCache = 'mochi-audio-v1';
+const catalogCache = 'mochi-catalog-v1';
 
 function read(key, fallback) {
   try {
@@ -54,7 +55,8 @@ function formatTime(seconds) {
 }
 
 function mediaUrl(track, kind) {
-  return '/media/' + track.id + '/' + kind;
+  const path = '/media/' + track.id + '/' + kind;
+  return kind === 'cover' && track.cover ? path + '?v=' + encodeURIComponent(track.cover) : path;
 }
 
 function element(tag, className, text) {
@@ -74,16 +76,17 @@ function button(text, label, action, pressed) {
   return node;
 }
 
-function coverFor(node, track) {
-  node.replaceChildren('♫');
+function coverFor(node, track, lazy = false) {
+  node.replaceChildren(element('span', 'cover-placeholder', '♫'));
   if (!track.cover) return;
   const img = element('img');
   img.alt = '';
-  img.hidden = true;
+  img.loading = lazy ? 'lazy' : 'eager';
+  img.decoding = 'async';
   img.addEventListener('load', () => {
     if (img.parentNode === node) {
-      img.hidden = false;
-      node.replaceChildren(img);
+      img.classList.add('is-loaded');
+      node.firstChild.remove();
     }
   }, {once: true});
   node.append(img);
@@ -132,6 +135,7 @@ function render() {
 
   const rows = $('tracks');
   rows.replaceChildren(...results.map(track => trackRow(track, results)));
+  updatePlaybackControls();
   if (results.length) return;
   const messages = {
     all: 'まだ曲が登録されていないよ。',
@@ -150,15 +154,16 @@ function trackRow(track, results) {
   const row = element('article', 'track');
   const cover = element('div', 'cover');
   cover.setAttribute('aria-hidden', 'true');
-  coverFor(cover, track);
-  const playing = active?.id === track.id && !audio.paused;
-  const main = button('', (playing ? '一時停止 ' : '再生 ') + track.title, () => {
+  coverFor(cover, track, true);
+  const main = button('', '再生 ' + track.title, () => {
     queue = results.map(item => item.id);
-    if (playing) audio.pause();
+    if (active?.id === track.id && !audio.paused) audio.pause();
     else playTrack(track);
   });
   main.className = 'track-main';
-  main.append(element('strong', '', (playing ? '♫ ' : '') + track.title),
+  main.dataset.trackId = track.id;
+  main.dataset.title = track.title;
+  main.append(element('strong', '', track.title),
     element('small', '', track.artist + ' · ' + formatTime(track.duration)));
   const actions = element('div', 'track-actions');
   const liked = favorites.includes(track.id);
@@ -269,6 +274,7 @@ async function toggleOffline(track, control) {
     if (offline[track.id]) {
       await cache.delete(url);
       await cache.delete(mediaUrl(track, 'cover'));
+      await cache.delete('/media/' + track.id + '/cover');
       notice('オフライン保存を解除したよ。');
     } else {
       const response = await fetch(url, {cache: 'no-store'});
@@ -282,7 +288,9 @@ async function toggleOffline(track, control) {
       if (track.cover) {
         try {
           const jacket = await fetch(mediaUrl(track, 'cover'));
-          if (jacket.ok) await cache.put(mediaUrl(track, 'cover'), jacket);
+          if (jacket.ok && jacket.headers.get('Content-Type')?.startsWith('image/jpeg')) {
+            await cache.put(mediaUrl(track, 'cover'), jacket);
+          }
         } catch {
           // Audio is already saved. The default cover still works.
         }
@@ -303,7 +311,10 @@ function loadTrack(track, position = 0) {
   pendingPosition = position;
   lastPosition = Math.floor(position);
   seek.disabled = true;
-  audio.src = mediaUrl(track, 'audio');
+  if (audio.hasAttribute('src')) {
+    audio.removeAttribute('src');
+    audio.load();
+  }
   $('now-title').textContent = track.title;
   $('now-artist').textContent = track.artist;
   coverFor($('now-cover'), track);
@@ -318,8 +329,9 @@ function loadTrack(track, position = 0) {
 
 function playTrack(track) {
   if (track.id !== active?.id) loadTrack(track);
+  if (!audio.hasAttribute('src') || audio.error) audio.src = mediaUrl(track, 'audio');
   audio.play().catch(error => {
-    if (error.name !== 'AbortError') notice('曲を再生できなかったよ。通信を確認してね。');
+    if (active?.id === track.id && error.name !== 'AbortError') notice('曲を再生できなかったよ。通信を確認してね。');
   });
 }
 
@@ -374,16 +386,27 @@ audio.addEventListener('timeupdate', () => {
   }
 });
 audio.addEventListener('playing', () => {
+  if (!active) return;
   history = [active.id, ...history.filter(id => id !== active.id)].slice(0, 100);
   write('history', history);
   write('position', {id: active.id, seconds: audio.currentTime});
+  if (view === 'history') render();
 });
+function updatePlaybackControls() {
+  $('play').textContent = audio.paused ? '▶' : 'Ⅱ';
+  $('play').setAttribute('aria-label', audio.paused ? '再生' : '一時停止');
+  for (const main of $('tracks').querySelectorAll('[data-track-id]')) {
+    const playing = main.dataset.trackId === active?.id && !audio.paused;
+    const label = (playing ? '一時停止 ' : '再生 ') + main.dataset.title;
+    if (main.title === label) continue;
+    main.title = label;
+    main.setAttribute('aria-label', label);
+    main.firstElementChild.textContent = (playing ? '♫ ' : '') + main.dataset.title;
+  }
+}
+
 for (const event of ['play', 'pause', 'ended']) {
-  audio.addEventListener(event, () => {
-    $('play').textContent = audio.paused ? '▶' : 'Ⅱ';
-    $('play').setAttribute('aria-label', audio.paused ? '再生' : '一時停止');
-    render();
-  });
+  audio.addEventListener(event, updatePlaybackControls);
 }
 audio.addEventListener('ended', () => advance(1, repeat === 2));
 $('play').addEventListener('click', togglePlay);
@@ -444,32 +467,64 @@ for (const node of document.querySelectorAll('[data-view]')) {
 $('search').addEventListener('input', render);
 $('discover').addEventListener('click', () => $('search').focus());
 
-async function refreshCatalog() {
-  try {
-    const response = await fetch('/api/tracks');
-    if (!response.ok) throw new Error('Catalog unavailable');
-    tracks = await response.json();
-    catalogError = false;
-  } catch {
-    catalogError = true;
-  }
+function renderCatalog() {
   catalogReady = true;
+  const position = read('position', null);
+  const lastTrack = knownTracks().get(position?.id);
+  if (lastTrack && !active) loadTrack(lastTrack, position.seconds);
   render();
+}
+
+async function refreshCatalog() {
+  const cached = (async () => {
+    if (!('caches' in window) || catalogReady) return;
+    try {
+      const cache = await caches.open(catalogCache);
+      const response = await cache.match('/api/tracks') ||
+        await (await caches.open('mochi-shell-v1')).match('/api/tracks');
+      const saved = await response?.json();
+      if (!catalogReady && Array.isArray(saved)) {
+        tracks = saved;
+        renderCatalog();
+      }
+    } catch {}
+  })();
+
+  try {
+    const response = await fetch('/api/tracks', {cache: 'no-cache'});
+    if (!response.ok) throw new Error('Catalog unavailable');
+    const copy = response.clone();
+    const fresh = await response.json();
+    if (!Array.isArray(fresh)) throw new Error('Invalid catalog');
+    const changed = !catalogReady || JSON.stringify(tracks) !== JSON.stringify(fresh);
+    tracks = fresh;
+    catalogError = false;
+    if (changed) renderCatalog();
+    if ('caches' in window) {
+      try { await (await caches.open(catalogCache)).put('/api/tracks', copy); } catch {}
+    }
+  } catch {
+    await cached;
+    if (!catalogReady) {
+      catalogError = true;
+      renderCatalog();
+    }
+  }
 }
 
 async function init() {
   playlistId = playlists[0]?.id ?? null;
   render();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-  const catalogPromise = refreshCatalog();
+  refreshCatalog();
   if ('caches' in window) {
     try { offline = await getOffline(await caches.open(audioCache)); } catch {}
-    render();
+    if (catalogReady || Object.keys(offline).length) {
+      const position = read('position', null);
+      if (offline[position?.id] && !active) loadTrack(offline[position.id], position.seconds);
+      render();
+    }
   }
-  await catalogPromise;
-  const position = read('position', null);
-  const lastTrack = knownTracks().get(position?.id);
-  if (lastTrack && !active) loadTrack(lastTrack, position.seconds);
 }
 window.addEventListener('online', refreshCatalog);
 init();

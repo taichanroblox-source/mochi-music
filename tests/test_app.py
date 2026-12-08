@@ -146,3 +146,42 @@ def test_supabase_client_configuration(tmp_path):
     del config["SUPABASE_S3_REGION"]
     with pytest.raises(RuntimeError, match="SUPABASE_S3_REGION"):
         create_app(config)
+
+
+def test_playback_signature_is_scoped_to_existing_audio(app, monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+
+    config = {
+        "DATA_DIR": app.config["DATA_DIR"],
+        "TESTING": True,
+        "SECRET_KEY": app.config["SECRET_KEY"],
+        "ADMIN_PASSWORD_HASH": app.config["ADMIN_PASSWORD_HASH"],
+        "SUPABASE_S3_ENDPOINT": "https://example.storage.supabase.co/storage/v1/s3",
+        "SUPABASE_S3_REGION": "ap-northeast-1",
+        "SUPABASE_STORAGE_BUCKET": "private",
+        "SUPABASE_S3_ACCESS_KEY_ID": "test-key",
+        "SUPABASE_S3_SECRET_ACCESS_KEY": "test-secret",
+    }
+
+    # Keep the catalog and uploaded bytes local while exercising real URL signing.
+    monkeypatch.setattr(SupabaseMedia, "put", lambda *args: None)
+    with create_app(config).test_client() as client:
+        assert upload(client, login(client)).status_code == 303
+        [track] = client.get("/api/tracks").json
+        assert "url" not in track
+        assert "connect-src 'self' https://example.storage.supabase.co" in (
+            client.get("/sw.js").headers["Content-Security-Policy"]
+        )
+        root = "/media/" + track["id"]
+        response = client.get(root + "/audio?delivery=direct")
+        assert response.status_code == 200
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.json["expires_in"] == 300
+        url = urlsplit(response.json["url"])
+        query = parse_qs(url.query)
+        assert url.scheme == "https"
+        assert url.path == "/storage/v1/s3/private/" + track["id"] + ".mp3"
+        assert query["X-Amz-Expires"] == ["300"]
+        assert "X-Amz-Signature" in query
+        assert "test-secret" not in response.json["url"]
+        assert client.get("/media/00000000-0000-0000-0000-000000000000/audio?delivery=direct").status_code == 404

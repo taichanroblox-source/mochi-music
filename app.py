@@ -4,6 +4,7 @@ import secrets
 import tempfile
 from functools import wraps
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from flask import (
@@ -58,6 +59,14 @@ def create_app(config=None):
     if not app.config["DATABASE_URL"]:
         catalog.initialize()
 
+    storage_origin = ""
+    if use_supabase:
+        endpoint = urlsplit(app.config["SUPABASE_S3_ENDPOINT"])
+        if endpoint.scheme == "https" and endpoint.hostname:
+            storage_origin = f" https://{endpoint.hostname}"
+            if endpoint.port:
+                storage_origin += f":{endpoint.port}"
+
     @app.after_request
     def security_headers(response):
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -67,6 +76,8 @@ def create_app(config=None):
             "default-src 'self'; img-src 'self' data:; object-src 'none'; "
             "base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
         )
+        if request.path == "/sw.js":
+            response.headers["Content-Security-Policy"] += f"; connect-src 'self'{storage_origin}"
         if request.path.startswith("/admin"):
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -118,9 +129,22 @@ def create_app(config=None):
         if kind == "cover":
             if not track["cover"]:
                 abort(404)
-            return media.response(f"{track_id}-{track['cover']}.jpg", "image/jpeg")
+            version = request.args.get("v")
+            if version is not None and version != track["cover"]:
+                abort(404)
+            response = media.response(f"{track_id}-{track['cover']}.jpg", "image/jpeg")
+            if version is not None and response.status_code in (200, 304):
+                response.headers["Cache-Control"] = "public, max-age=86400"
+            return response
         if kind not in ("audio", "download"):
             abort(404)
+        if kind == "audio" and request.args.get("delivery") == "direct":
+            if not isinstance(media, SupabaseMedia):
+                abort(404)
+            expires = 300
+            response = jsonify(url=media.playback_url(f"{track_id}.mp3", expires), expires_in=expires)
+            response.headers["Cache-Control"] = "no-store"
+            return response
         filename = track["title"] + ".mp3" if kind == "download" else None
         return media.response(f"{track_id}.mp3", "audio/mpeg", filename)
 

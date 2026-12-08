@@ -124,6 +124,11 @@ class SupabaseMedia:
     def delete(self, key):
         self.client.delete_object(Bucket=self.bucket, Key=key)
 
+    def playback_url(self, key, expires):
+        return self.client.generate_presigned_url(
+            "get_object", Params={"Bucket": self.bucket, "Key": key}, ExpiresIn=expires,
+        )
+
     def response(self, key, mime, filename=None):
         from urllib.parse import quote
 
