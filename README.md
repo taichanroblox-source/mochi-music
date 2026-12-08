@@ -23,10 +23,10 @@ flask --app app run
 
 [ホーム](http://localhost:5000)と[管理画面](http://localhost:5000/admin)を開く。ローカルでは、曲情報は `instance/catalog.sqlite`、MP3と画像は `instance/media/` に保存する。初期の曲一覧は空。
 
-## Render・Neon・Cloudflare R2 にデプロイ
+## Render・Neon・Supabase Storage にデプロイ
 
 1. [NeonでPostgreSQLを作り](https://neon.com/docs/connect/connect-from-any-app)、Connect画面で接続文字列を控える。接続文字列に含まれるSSLのオプションを維持する。
-2. [Cloudflare R2](https://developers.cloudflare.com/r2/get-started/) で非公開バケットを作る。そのバケットに限定した Object Read & Write の [APIトークン](https://developers.cloudflare.com/r2/api/tokens/) を作り、Access Key ID・Secret Access Key・S3 APIエンドポイントを控える。ブラウザはFlaskと通信するので、R2の公開アクセスやCORS設定は不要。
+2. [Supabase Storageで非公開バケットを作る](https://supabase.com/docs/guides/storage/buckets/creating-buckets)。Storage SettingsでS3接続を有効にし、[S3アクセスキーを作る](https://supabase.com/docs/guides/storage/s3/authentication)。画面に表示されるエンドポイント・リージョン・Access Key ID・Secret Access Keyを控える。MP3とジャケットを両方保存するので、ファイル形式を制限する場合は `audio/mpeg` と `image/jpeg` を許可する。45 MiBの音源を登録する場合は、プロジェクトとバケットの上限を45 MiB以上に設定する。ブラウザはFlask経由で再生する。
 3. 上のコマンドで管理者パスワードのハッシュを作る。管理者アカウントは1つで、推測しにくい固有のパスワードを使う。
 4. [Render Blueprint](https://render.com/docs/blueprint) を作成してこのリポジトリを選ぶ。以下の値をRenderの環境変数に登録する。起動時にテーブルがなければ自動作成される。
 
@@ -34,14 +34,19 @@ flask --app app run
 | --- | --- |
 | `ADMIN_PASSWORD_HASH` | 生成したハッシュ |
 | `DATABASE_URL` | Neonの接続文字列 |
-| `R2_ENDPOINT` | `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`（R2が表示したS3 APIエンドポイント） |
-| `R2_BUCKET` | バケット名 |
-| `R2_ACCESS_KEY_ID` | R2のAccess Key ID |
-| `R2_SECRET_ACCESS_KEY` | R2のSecret Access Key |
+| `SUPABASE_S3_ENDPOINT` | `https://<PROJECT_REF>.storage.supabase.co/storage/v1/s3`（Storage Settingsに表示されるエンドポイント） |
+| `SUPABASE_S3_REGION` | Storage Settingsに表示されるリージョン |
+| `SUPABASE_STORAGE_BUCKET` | 非公開バケット名 |
+| `SUPABASE_S3_ACCESS_KEY_ID` | Supabase StorageのS3 Access Key ID |
+| `SUPABASE_S3_SECRET_ACCESS_KEY` | Supabase StorageのS3 Secret Access Key |
 
 5. RenderのHTTPS URLの `/admin` からログインして許諾済みの音源を登録する。ホームで検索・再生・シーク・ダウンロードを確認する。
 
 管理者のCookieは本番でHTTPS専用。ログイン、登録、編集、削除、ログアウトのフォームにはCSRF検証がある。秘密情報は環境変数に置く。パスワード変更時に既存セッションも無効にするには、`SECRET_KEY` を再生成して再デプロイする。
+
+## 既存のR2から切り替える場合
+
+既存の曲がある場合は、管理画面での登録・削除を一時停止し、MP3とジャケットを同じオブジェクトキーのままSupabaseのバケットへコピーする。Neonの接続先と曲情報は引き継げる。Renderに新しい環境変数を登録して再デプロイし、既存曲の再生とダウンロードを確認してから旧設定を外す。
 
 ## テスト
 

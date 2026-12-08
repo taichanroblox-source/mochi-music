@@ -96,17 +96,25 @@ class LocalMedia:
         return result
 
 
-class R2Media:
+class SupabaseMedia:
     def __init__(self, config):
         import boto3
         from botocore.config import Config
 
-        self.bucket = config["R2_BUCKET"]
+        self.bucket = config["SUPABASE_STORAGE_BUCKET"]
         self.client = boto3.client(
-            "s3", endpoint_url=config["R2_ENDPOINT"], region_name="auto",
-            aws_access_key_id=config["R2_ACCESS_KEY_ID"],
-            aws_secret_access_key=config["R2_SECRET_ACCESS_KEY"],
-            config=Config(connect_timeout=5, read_timeout=20),
+            "s3", endpoint_url=config["SUPABASE_S3_ENDPOINT"],
+            region_name=config["SUPABASE_S3_REGION"],
+            aws_access_key_id=config["SUPABASE_S3_ACCESS_KEY_ID"],
+            aws_secret_access_key=config["SUPABASE_S3_SECRET_ACCESS_KEY"],
+            config=Config(
+                signature_version="s3v4",
+                s3={"addressing_style": "path"},
+                request_checksum_calculation="when_required",
+                response_checksum_validation="when_required",
+                connect_timeout=5,
+                read_timeout=20,
+            ),
         )
 
     def put(self, key, path, mime):

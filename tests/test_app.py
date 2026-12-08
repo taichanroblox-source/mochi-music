@@ -6,7 +6,7 @@ from botocore.response import StreamingBody
 from werkzeug.security import generate_password_hash
 
 from app import create_app
-from storage import R2Media
+from storage import SupabaseMedia
 
 # MPEG-1 Layer III, 128 kbps, 44.1 kHz frames with silent main data.
 MP3_BYTES = (bytes.fromhex("fffb9064") + bytes(413)) * 50
@@ -108,8 +108,8 @@ def test_catalog_media_edit_and_delete(client):
     assert client.get(root + "/audio").status_code == 404
 
 
-def test_r2_requests_only_the_requested_range(app):
-    media = R2Media.__new__(R2Media)
+def test_supabase_requests_only_the_requested_range(app):
+    media = SupabaseMedia.__new__(SupabaseMedia)
     media.bucket = "private"
     media.client = Mock()
     media.client.head_object.return_value = {"ContentLength": 10, "ETag": '"one"'}
@@ -125,3 +125,24 @@ def test_r2_requests_only_the_requested_range(app):
         response = media.response("id.mp3", "audio/mpeg")
         assert response.headers["Content-Length"] == "10"
     assert media.client.get_object.call_count == 1
+
+
+def test_supabase_client_configuration(tmp_path):
+    config = {
+        "DATA_DIR": tmp_path,
+        "SUPABASE_S3_ENDPOINT": "https://example.storage.supabase.co/storage/v1/s3",
+        "SUPABASE_S3_REGION": "ap-northeast-1",
+        "SUPABASE_STORAGE_BUCKET": "private",
+        "SUPABASE_S3_ACCESS_KEY_ID": "test-key",
+        "SUPABASE_S3_SECRET_ACCESS_KEY": "test-secret",
+    }
+    media = SupabaseMedia(config)
+    assert media.bucket == "private"
+    assert media.client.meta.endpoint_url == config["SUPABASE_S3_ENDPOINT"]
+    assert media.client.meta.region_name == "ap-northeast-1"
+    assert media.client.meta.config.s3["addressing_style"] == "path"
+    assert media.client.meta.config.request_checksum_calculation == "when_required"
+    assert create_app(config).test_client().get("/api/tracks").json == []
+    del config["SUPABASE_S3_REGION"]
+    with pytest.raises(RuntimeError, match="SUPABASE_S3_REGION"):
+        create_app(config)

@@ -16,11 +16,13 @@ services:
         sync: false
       - key: DATABASE_URL
         sync: false
-      - key: R2_ENDPOINT
+      - key: SUPABASE_S3_ENDPOINT
         sync: false
-      - key: R2_BUCKET
+      - key: SUPABASE_S3_REGION
         sync: false
-      - key: R2_ACCESS_KEY_ID
+      - key: SUPABASE_STORAGE_BUCKET
         sync: false
-      - key: R2_SECRET_ACCESS_KEY
+      - key: SUPABASE_S3_ACCESS_KEY_ID
+        sync: false
+      - key: SUPABASE_S3_SECRET_ACCESS_KEY
         sync: false

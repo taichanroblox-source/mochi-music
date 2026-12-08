@@ -15,7 +15,7 @@ from mutagen.mp3 import MP3
 from PIL import Image
 from werkzeug.security import check_password_hash
 
-from storage import Catalog, LocalMedia, R2Media
+from storage import Catalog, LocalMedia, SupabaseMedia
 
 
 def create_app(config=None):
@@ -29,24 +29,31 @@ def create_app(config=None):
         MAX_CONTENT_LENGTH=52 * 1024 * 1024,
         DATA_DIR=os.getenv("DATA_DIR", app.instance_path),
         DATABASE_URL=os.getenv("DATABASE_URL"),
-        R2_ENDPOINT=os.getenv("R2_ENDPOINT"),
-        R2_ACCESS_KEY_ID=os.getenv("R2_ACCESS_KEY_ID"),
-        R2_SECRET_ACCESS_KEY=os.getenv("R2_SECRET_ACCESS_KEY"),
-        R2_BUCKET=os.getenv("R2_BUCKET"),
+        SUPABASE_S3_ENDPOINT=os.getenv("SUPABASE_S3_ENDPOINT"),
+        SUPABASE_S3_REGION=os.getenv("SUPABASE_S3_REGION"),
+        SUPABASE_S3_ACCESS_KEY_ID=os.getenv("SUPABASE_S3_ACCESS_KEY_ID"),
+        SUPABASE_S3_SECRET_ACCESS_KEY=os.getenv("SUPABASE_S3_SECRET_ACCESS_KEY"),
+        SUPABASE_STORAGE_BUCKET=os.getenv("SUPABASE_STORAGE_BUCKET"),
     )
     app.config.update(config or {})
+    storage_settings = (
+        "SUPABASE_S3_ENDPOINT", "SUPABASE_S3_REGION", "SUPABASE_STORAGE_BUCKET",
+        "SUPABASE_S3_ACCESS_KEY_ID", "SUPABASE_S3_SECRET_ACCESS_KEY",
+    )
+    use_supabase = any(app.config[key] for key in storage_settings)
+    if use_supabase or app.config["SESSION_COOKIE_SECURE"]:
+        missing = [key for key in storage_settings if not app.config[key]]
+        if missing:
+            raise RuntimeError("Missing Supabase Storage settings: " + ", ".join(missing))
     if app.config["SESSION_COOKIE_SECURE"] and not all(
-        os.getenv(key) for key in (
-            "SECRET_KEY", "ADMIN_PASSWORD_HASH", "DATABASE_URL", "R2_ENDPOINT",
-            "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET",
-        )
+        os.getenv(key) for key in ("SECRET_KEY", "ADMIN_PASSWORD_HASH", "DATABASE_URL")
     ):
         raise RuntimeError("Production configuration is incomplete.")
     data = Path(app.config["DATA_DIR"])
-    if not app.config["DATABASE_URL"] or not app.config["R2_BUCKET"]:
+    if not app.config["DATABASE_URL"] or not use_supabase:
         data.mkdir(parents=True, exist_ok=True)
     catalog = Catalog(app.config["DATABASE_URL"], data / "catalog.sqlite")
-    media = R2Media(app.config) if app.config["R2_BUCKET"] else LocalMedia(data)
+    media = SupabaseMedia(app.config) if use_supabase else LocalMedia(data)
     app.cli.command("init-db")(catalog.initialize)
     if not app.config["DATABASE_URL"]:
         catalog.initialize()
