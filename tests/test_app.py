@@ -185,3 +185,49 @@ def test_playback_signature_is_scoped_to_existing_audio(app, monkeypatch):
         assert "X-Amz-Signature" in query
         assert "test-secret" not in response.json["url"]
         assert client.get("/media/00000000-0000-0000-0000-000000000000/audio?delivery=direct").status_code == 404
+
+
+@pytest.mark.parametrize(("range_header", "content_range", "expected_status"), [
+    (None, None, 200),
+    ("bytes=0-", "bytes 0-9/10", 206),
+    ("bytes=0-9", "bytes 0-9/10", 206),
+])
+def test_supabase_playback_streams_with_one_storage_request(app, range_header, content_range, expected_status):
+    media = SupabaseMedia.__new__(SupabaseMedia)
+    media.bucket = "private"
+    media.client = Mock()
+    data = {"Body": StreamingBody(BytesIO(b"0123456789"), 10), "ContentLength": 10, "ETag": '"one"'}
+    params = {"Bucket": "private", "Key": "id.mp3"}
+    headers = {}
+    if range_header:
+        headers["Range"] = range_header
+        params["Range"] = range_header
+        data["ContentRange"] = content_range
+    media.client.get_object.return_value = data
+
+    with app.test_request_context(headers=headers):
+        response = media.response("id.mp3", "audio/mpeg")
+        assert response.status_code == expected_status
+        assert response.headers.get("Content-Range") == content_range
+        assert response.headers["Content-Length"] == "10"
+        assert response.get_data() == b"0123456789"
+        response.close()
+
+    media.client.get_object.assert_called_once_with(**params)
+    media.client.head_object.assert_not_called()
+
+
+def test_supabase_invalid_range_reports_object_length(app):
+    from botocore.exceptions import ClientError
+
+    media = SupabaseMedia.__new__(SupabaseMedia)
+    media.bucket = "private"
+    media.client = Mock()
+    media.client.get_object.side_effect = ClientError({"Error": {"Code": "InvalidRange"}}, "GetObject")
+    media.client.head_object.return_value = {"ContentLength": 10, "ETag": '"one"'}
+    with app.test_request_context(headers={"Range": "bytes=20-"}):
+        response = media.response("id.mp3", "audio/mpeg")
+        assert response.status_code == 416
+        assert response.headers["Content-Range"] == "bytes */10"
+    media.client.get_object.assert_called_once_with(Bucket="private", Key="id.mp3", Range="bytes=20-")
+    media.client.head_object.assert_called_once_with(Bucket="private", Key="id.mp3")

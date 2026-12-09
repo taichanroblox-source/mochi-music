@@ -129,20 +129,57 @@ class SupabaseMedia:
             "get_object", Params={"Bucket": self.bucket, "Key": key}, ExpiresIn=expires,
         )
 
+    def get_audio(self, params, raw_range, parsed):
+        from botocore.exceptions import ClientError
+
+        if raw_range and (
+            not parsed or parsed.units != "bytes" or len(parsed.ranges) != 1 or parsed.ranges[0][0] < 0
+        ):
+            return None
+        if raw_range:
+            params = {**params, "Range": parsed.to_header()}
+        try:
+            result = self.client.get_object(**params)
+        except ClientError as error:
+            if raw_range and (
+                error.response["Error"]["Code"] in {"InvalidRange", "RequestedRangeNotSatisfiable", "416"}
+                or error.response.get("ResponseMetadata", {}).get("HTTPStatusCode") == 416
+            ):
+                return None
+            raise
+
+        content_range = result.get("ContentRange")
+        if raw_range and not content_range:
+            result["Body"].close()
+            return None
+        headers = {
+            "Content-Length": str(result["ContentLength"]), "Accept-Ranges": "bytes",
+            "ETag": result["ETag"], "Cache-Control": "no-cache",
+        }
+        if content_range:
+            headers["Content-Range"] = content_range
+        return result["Body"], 206 if content_range else 200, headers
+
     def response(self, key, mime, filename=None):
         from urllib.parse import quote
 
         from botocore.exceptions import ClientError
 
         params = {"Bucket": self.bucket, "Key": key}
+        raw_range = request.headers.get("Range")
+        if_range = request.headers.get("If-Range")
+        parsed = parse_range_header(raw_range)
         try:
+            if request.method == "GET" and mime == "audio/mpeg" and not filename and not if_range:
+                audio = self.get_audio(params, raw_range, parsed)
+                if audio is not None:
+                    body, status, headers = audio
+                    return self.stream(body, status, headers, mime)
+
             meta = self.client.head_object(**params)
             size = meta["ContentLength"]
             start, end, status = 0, size, 200
-            raw_range = request.headers.get("Range")
-            if_range = request.headers.get("If-Range")
             if raw_range and (not if_range or if_range == meta.get("ETag")):
-                parsed = parse_range_header(raw_range)
                 interval = parsed.range_for_length(size) if parsed else None
                 if not interval:
                     return Response(status=416, headers={
@@ -171,6 +208,16 @@ class SupabaseMedia:
             if error.response["Error"]["Code"] in {"404", "NoSuchKey", "NotFound"}:
                 abort(404)
             raise
-        response = Response(body.iter_chunks(64 * 1024), status=status, headers=headers, mimetype=mime)
+        return self.stream(body, status, headers, mime)
+
+    @staticmethod
+    def stream(body, status, headers, mime):
+        def chunks():
+            first = body.read(16 * 1024)
+            if first:
+                yield first
+                yield from body.iter_chunks(64 * 1024)
+
+        response = Response(chunks(), status=status, headers=headers, mimetype=mime)
         response.call_on_close(body.close)
         return response

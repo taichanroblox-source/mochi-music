@@ -475,7 +475,7 @@ function togglePlay() {
 
 audio.addEventListener('loadedmetadata', () => {
   seek.disabled = !Number.isFinite(audio.duration);
-  seekTo(pendingPosition);
+  if (pendingPosition > 0) seekTo(pendingPosition);
   pendingPosition = 0;
   syncTimeline(audio.currentTime, audio.duration);
 });

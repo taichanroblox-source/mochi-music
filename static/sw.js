@@ -1,7 +1,7 @@
 'use strict';
 
 // Bump the shell version when deploying changes to its files.
-const shell = 'mochi-shell-v7';
+const shell = 'mochi-shell-v8';
 const coverCache = 'mochi-covers-v1';
 const coverLimit = 160;
 const audioCache = 'mochi-audio-v1';
@@ -50,7 +50,7 @@ async function getPlaybackTicket(path) {
   }
 
   const issuedAt = Date.now();
-  const entry = {path, validUntil: issuedAt + 2500};
+  const entry = {path, validUntil: issuedAt + 2500, url: null};
   playbackTicket = entry;
   entry.value = (async () => {
     const response = await fetch(path + '?delivery=direct', {
@@ -61,17 +61,19 @@ async function getPlaybackTicket(path) {
     const url = new URL(ticket.url);
     if (url.protocol !== 'https:' || !Number.isFinite(ticket.expires_in)) return null;
     entry.validUntil = issuedAt + (ticket.expires_in - 30) * 1000;
-    return url.href;
+    entry.url = url.href;
+    return entry.url;
   })().catch(() => null);
   return entry.value;
 }
 
-async function streamAudio(request, path) {
+async function streamAudio(request, path, event) {
   const range = request.headers.get('Range');
   const ifRange = request.headers.get('If-Range');
   if (request.destination === 'audio' && !ifRange && (!range || /^bytes=\d+-\d*$/.test(range))) {
     try {
-      const ticket = await getPlaybackTicket(path);
+      const entry = playbackTicket;
+      const ticket = entry?.path === path && entry.validUntil > Date.now() ? entry.url : null;
       if (ticket) {
         // Normal CORS fetch keeps the status and Range headers readable by the player.
         const controller = new AbortController();
@@ -90,10 +92,19 @@ async function streamAudio(request, path) {
           return new Response(direct.body, {status: direct.status, headers});
         }
         direct.body?.cancel().catch(() => {});
-        if (playbackTicket?.path === path) playbackTicket = undefined;
+        if (playbackTicket === entry) entry.url = null;
+      } else {
+        // Start Flask streaming first. Prepare direct delivery for a later seek
+        // without waiting for the signing endpoint before playing the first bytes.
+        const stream = fetch(request);
+        event.waitUntil(stream.then(response => {
+          if (response.ok) return getPlaybackTicket(path);
+        }).catch(() => {}));
+        return stream;
       }
     } catch {
-      // CORS, expired URLs and Storage errors can use the existing Flask route.
+      // CORS errors can fall back without retrying the same signed URL on every seek.
+      if (playbackTicket?.path === path) playbackTicket.url = null;
     }
   }
   return fetch(request);
@@ -130,7 +141,7 @@ async function savedMedia(request, url, event) {
   } catch {}
   if (!saved) {
     if (cover && url.searchParams.has('v')) return cachedCover(request, event);
-    if (url.pathname.endsWith('/audio')) return streamAudio(request, url.pathname);
+    if (url.pathname.endsWith('/audio')) return streamAudio(request, url.pathname, event);
     return fetch(request);
   }
 
