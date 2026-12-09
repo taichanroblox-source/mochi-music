@@ -31,7 +31,7 @@ let playlists = read('playlists', []);
 let history = read('history', []);
 let view = 'all';
 let playlistId = null;
-let addTrackId = null;
+let addTrack = null;
 let active = null;
 let queue = [];
 let shuffle = false;
@@ -137,7 +137,11 @@ function visibleTracks() {
 
 function changeView(next) {
   view = next;
-  $('search').value = '';
+  const search = $('search');
+  search.value = '';
+  const searchLabel = next === 'playlists' ? '選んだプレイリスト内を検索' : '曲やアーティストを検索';
+  search.placeholder = searchLabel;
+  search.setAttribute('aria-label', searchLabel);
   for (const node of document.querySelectorAll('[data-view]')) {
     if (node.dataset.view === next) node.setAttribute('aria-current', 'page');
     else node.removeAttribute('aria-current');
@@ -151,8 +155,8 @@ function render() {
     offline: 'オフライン', playlists: 'プレイリスト'};
   const searching = Boolean($('search').value.trim());
   $('hero').hidden = view !== 'all' || searching;
-  $('section-title').textContent = searching ? '検索結果' : titles[view];
-  $('count').textContent = catalogReady ? results.length + ' 曲' : '';
+  $('section-title').textContent = searching && view !== 'playlists' ? '検索結果' : titles[view];
+  $('count').textContent = catalogReady && view !== 'playlists' ? results.length + ' 曲' : '';
   $('playlist-tools').hidden = view !== 'playlists';
   if (view === 'playlists') renderPlaylists();
 
@@ -165,12 +169,22 @@ function render() {
     favorites: 'ハートを押した曲がここに並ぶよ。',
     history: '再生した曲がここに並ぶよ。',
     offline: '曲の「オフライン保存」を押すと、ネットなしでも聴けるよ。',
-    playlists: playlistId ? '曲一覧の「＋」からこのプレイリストに曲を追加できるよ。' : 'プレイリスト名を入力して作成してね。',
+    playlists: playlistId ? 'ここに追加した曲が表示されるよ。' : 'プレイリストを作ると、ここから曲をまとめて聴けるよ。',
   };
   let message = searching ? '一致する曲が見つからなかったよ。' : messages[view];
   if (view === 'all' && !catalogReady) message = '曲を読み込み中…';
   else if (view === 'all' && catalogError) message = '曲一覧を取得できなかったよ。通信を確認してね。';
-  rows.append(element('p', 'empty', message));
+  if (view === 'playlists' && playlistId && !searching) {
+    const empty = element('div', 'empty playlist-empty');
+    empty.append(element('p', '', message),
+      button('曲一覧から追加する', '曲一覧から追加する', () => {
+        changeView('all');
+        $('search').focus();
+      }));
+    rows.append(empty);
+  } else {
+    rows.append(element('p', 'empty', message));
+  }
 }
 
 function trackRow(track, results) {
@@ -197,7 +211,11 @@ function trackRow(track, results) {
     write('favorites', favorites);
     render();
   }, liked));
-  actions.append(iconButton('playlist-add', 'プレイリストに追加', () => openPlaylistDialog(track)));
+  const add = iconButton('playlist-add', 'プレイリストに追加', () => openPlaylistDialog(track));
+  add.className = 'add-to-playlist';
+  add.append(element('span', '', '追加'));
+  actions.append(add);
+  row.dataset.trackId = track.id;
   const saved = Boolean(offline[track.id]);
   actions.append(iconButton(saved ? 'saved' : 'offline', saved ? 'オフライン保存を解除' : 'オフライン保存',
     event => toggleOffline(track, event.currentTarget), saved));
@@ -219,63 +237,95 @@ function trackRow(track, results) {
   return row;
 }
 
+function playlistCard(playlist, detail, action, pressed) {
+  const card = iconButton('playlist', playlist.name, action, pressed);
+  card.className = 'playlist-card';
+  const text = element('span', 'playlist-card-text');
+  text.append(element('strong', '', playlist.name), element('small', '', detail));
+  card.append(text);
+  card.setAttribute('aria-label', playlist.name + '、' + detail);
+  return card;
+}
+
 function renderPlaylists() {
-  const container = $('playlist-list');
-  container.replaceChildren();
-  for (const playlist of playlists) {
-    const node = button(playlist.name, playlist.name, () => {
+  const selected = playlists.find(item => item.id === playlistId);
+  $('playlist-list').replaceChildren(...playlists.map(playlist =>
+    playlistCard(playlist, playlist.tracks.length + ' 曲', () => {
       playlistId = playlist.id;
+      $('search').value = '';
       render();
-    }, playlist.id === playlistId);
-    node.className = 'playlist-chip';
-    container.append(node);
+      $('playlist-title').focus();
+    }, playlist === selected)));
+  $('playlist-detail').hidden = !selected;
+  if (selected) {
+    $('playlist-title').textContent = selected.name + ' · ' + selected.tracks.length + ' 曲';
   }
-  if (playlistId) container.append(button('削除', '選択中のプレイリストを削除', () => {
-    if (!window.confirm('このプレイリストを削除する？')) return;
-    playlists = playlists.filter(item => item.id !== playlistId);
-    playlistId = playlists[0]?.id ?? null;
-    write('playlists', playlists);
-    render();
-  }));
+}
+
+$('delete-playlist').addEventListener('click', () => {
+  if (!playlistId || !window.confirm('このプレイリストを削除する？')) return;
+  playlists = playlists.filter(item => item.id !== playlistId);
+  playlistId = playlists[0]?.id ?? null;
+  write('playlists', playlists);
+  render();
+  $(playlistId ? 'playlist-title' : 'playlist-name').focus();
+});
+
+function createPlaylist(name, trackId) {
+  const playlist = {id: Date.now().toString(36) + Math.random().toString(36).slice(2),
+    name, tracks: trackId ? [trackId] : []};
+  playlists.push(playlist);
+  write('playlists', playlists);
+  return playlist;
+}
+
+function finishPlaylistAdd(playlist, track) {
+  dialog.close();
+  notice('「' + playlist.name + '」に追加したよ。');
+  render();
+  document.querySelector('article[data-track-id="' + CSS.escape(track.id) + '"] .add-to-playlist')?.focus();
 }
 
 function openPlaylistDialog(track) {
-  if (!playlists.length) {
-    changeView('playlists');
-    $('new-playlist').elements.name.focus();
-    notice('プレイリストを作成してから、曲を追加してね。');
-    return;
-  }
-  addTrackId = track.id;
-  $('playlist-select').replaceChildren(...playlists.map(playlist => {
-    const option = element('option', '', playlist.name);
-    option.value = playlist.id;
-    return option;
+  addTrack = track;
+  const createForm = $('playlist-create-and-add');
+  createForm.reset();
+  $('playlist-track-name').textContent = track.title + ' · ' + track.artist;
+  const destinations = $('playlist-destinations');
+  destinations.replaceChildren(...playlists.map(playlist => {
+    const added = playlist.tracks.includes(track.id);
+    const card = playlistCard(playlist, added ? '追加済み' : playlist.tracks.length + ' 曲 · 追加する', () => {
+      playlist.tracks.push(track.id);
+      write('playlists', playlists);
+      finishPlaylistAdd(playlist, track);
+    });
+    card.disabled = added;
+    card.append(icon(added ? 'saved' : 'playlist-add'));
+    return card;
   }));
-  dialog.returnValue = '';
+  destinations.hidden = !playlists.length;
   dialog.showModal();
+  (destinations.querySelector('button:not(:disabled)') || createForm.elements.name).focus();
 }
 
-dialog.addEventListener('close', () => {
-  if (dialog.returnValue !== 'add') return;
-  const playlist = playlists.find(item => item.id === $('playlist-select').value);
-  if (!playlist || playlist.tracks.includes(addTrackId)) return;
-  playlist.tracks.push(addTrackId);
-  write('playlists', playlists);
-  notice('プレイリストに追加したよ。');
-  render();
+$('playlist-create-and-add').addEventListener('submit', event => {
+  event.preventDefault();
+  const name = event.currentTarget.elements.name.value.trim();
+  if (!name || !addTrack) return;
+  const playlist = createPlaylist(name, addTrack.id);
+  finishPlaylistAdd(playlist, addTrack);
 });
 
 $('new-playlist').addEventListener('submit', event => {
   event.preventDefault();
-  const name = new FormData(event.target).get('name').trim();
+  const form = event.currentTarget;
+  const name = form.elements.name.value.trim();
   if (!name) return;
-  const playlist = {id: Date.now().toString(36) + Math.random().toString(36).slice(2), name, tracks: []};
-  playlists.push(playlist);
-  playlistId = playlist.id;
-  write('playlists', playlists);
-  event.target.reset();
+  playlistId = createPlaylist(name).id;
+  $('search').value = '';
+  form.reset();
   render();
+  $('playlist-title').focus();
 });
 
 async function getOffline(cache) {

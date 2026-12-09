@@ -44,8 +44,18 @@
 <section class="library" aria-labelledby="section-title">
 <div class="section-head"><h2 id="section-title" tabindex="-1">最近追加された曲</h2><span id="count"></span></div>
 <div id="playlist-tools" hidden>
-<form id="new-playlist"><input name="name" maxlength="60" placeholder="プレイリスト名" aria-label="プレイリスト名" required><button>作成</button></form>
-<div id="playlist-list"></div>
+<form id="new-playlist" class="playlist-form">
+<label for="playlist-name">新しいプレイリスト</label>
+<div class="playlist-form-fields">
+<input id="playlist-name" name="name" maxlength="60" placeholder="名前を入力" required>
+<button type="submit">{{ icon("playlist-add") }} 作成</button>
+</div>
+</form>
+<div id="playlist-list" class="playlist-list" role="group" aria-label="プレイリスト一覧"></div>
+<div id="playlist-detail" class="playlist-detail" hidden>
+<h3 id="playlist-title" tabindex="-1"></h3>
+<button id="delete-playlist" class="outline" type="button" aria-label="このプレイリストを削除">{{ icon("trash") }} 削除</button>
+</div>
 </div>
 <div id="tracks"></div>
 </section>
@@ -67,6 +77,19 @@
 </div>
 <div class="settings"><button id="shuffle" aria-pressed="false" aria-label="シャッフル">{{ icon("shuffle") }}</button><button id="repeat" aria-label="リピートなし">{{ icon("repeat") }}</button><label class="volume">{{ icon("volume") }}<input id="volume" type="range" min="0" max="1" step="0.01" value="1" aria-label="音量"></label></div>
 </footer>
-<dialog id="playlist-dialog"><form method="dialog"><h2>プレイリストに追加</h2><label>保存先 <select id="playlist-select"></select></label><div class="dialog-actions"><button value="cancel" class="outline">キャンセル</button> <button value="add">追加</button></div></form></dialog>
+<dialog id="playlist-dialog" aria-labelledby="playlist-dialog-title">
+<header class="playlist-dialog-header">
+<div><h2 id="playlist-dialog-title">プレイリストに追加</h2><p id="playlist-track-name"></p></div>
+<form method="dialog"><button class="outline" type="submit" aria-label="閉じる">{{ icon("close") }}</button></form>
+</header>
+<div id="playlist-destinations" class="playlist-list" role="group" aria-label="追加先のプレイリスト"></div>
+<form id="playlist-create-and-add" class="playlist-form">
+<label for="playlist-add-name">新しいプレイリストに追加</label>
+<div class="playlist-form-fields">
+<input id="playlist-add-name" name="name" maxlength="60" placeholder="名前を入力" required>
+<button type="submit">作成して追加</button>
+</div>
+</form>
+</dialog>
 </body>
 </html>
