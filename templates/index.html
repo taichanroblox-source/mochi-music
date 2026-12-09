@@ -12,30 +12,32 @@
 <script src="/static/app.js" defer></script>
 </head>
 <body>
+{% from "icons.html" import icon, icon_definitions %}
+{{ icon_definitions() }}
 <div class="layout">
 <aside class="sidebar">
 <a class="brand" href="/"><img src="/static/icon.svg" alt="" width="34" height="34"> mochi<span>music</span></a>
 <p class="nav-title">メニュー</p>
 <nav aria-label="メインメニュー">
-<button data-view="all" aria-current="page"><span>⌂</span> ホーム</button>
-<button data-view="favorites"><span>♡</span> お気に入り</button>
-<button data-view="playlists"><span>♫</span> プレイリスト</button>
-<button data-view="history"><span>◷</span> 履歴</button>
-<button data-view="offline"><span>↓</span> オフライン</button>
+<button data-view="all" aria-current="page">{{ icon("home") }} ホーム</button>
+<button data-view="favorites">{{ icon("heart") }} お気に入り</button>
+<button data-view="playlists">{{ icon("playlist") }} プレイリスト</button>
+<button data-view="history">{{ icon("clock") }} 履歴</button>
+<button data-view="offline">{{ icon("offline") }} オフライン</button>
 </nav>
-<a class="admin-link" href="/admin">管理画面 ↗</a>
+<a class="admin-link" href="/admin">管理画面 {{ icon("external") }}</a>
 </aside>
 <main>
 <header class="top">
-<label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="曲やアーティストを検索" aria-label="曲やアーティストを検索"></label>
-<button id="theme" class="outline" type="button" aria-label="ダークモードを切り替え">◐</button>
+<label class="search">{{ icon("search") }}<input id="search" type="search" placeholder="曲やアーティストを検索" aria-label="曲やアーティストを検索"></label>
+<button id="theme" class="outline" type="button" aria-label="ダークモードを切り替え">{{ icon("moon") }}</button>
 </header>
 <section id="hero" class="hero">
 <div class="hero-copy">
 <p class="eyebrow">MOCHI MUSIC</p>
 <h1>好きな音を、<br>いつもの場所で。</h1>
 <p>気になる曲を見つけて、あなただけの<br class="desktop"> ライブラリをつくろう。</p>
-<button id="discover" type="button">曲をさがす <span aria-hidden="true">↘</span></button>
+<button id="discover" type="button">曲をさがす {{ icon("arrow") }}</button>
 </div>
 <div class="art" aria-hidden="true"><div class="record"><i></i></div><span class="sparkle">✦</span><span class="dot"></span></div>
 </section>
@@ -52,18 +54,18 @@
 </div>
 <footer class="player" aria-label="音楽プレーヤー">
 <audio id="audio" preload="none"></audio>
-<div class="now"><div id="now-cover" class="cover" aria-hidden="true">♫</div><div><strong id="now-title">曲を選んでね</strong><small id="now-artist">mochi-music</small></div></div>
+<div class="now"><div id="now-cover" class="cover" aria-hidden="true"><span class="cover-placeholder">{{ icon("note") }}</span></div><div><strong id="now-title">曲を選んでね</strong><small id="now-artist">mochi-music</small></div></div>
 <div class="transport">
 <div class="controls">
-<button type="button" id="previous" aria-label="前の曲"><span class="track-skip-icon" aria-hidden="true"></span></button>
-<button type="button" id="back" aria-label="10秒戻す"><span class="seek-icon" aria-hidden="true"><i></i><small>10</small></span></button>
-<button type="button" id="play" aria-label="再生"><span class="play-icon" aria-hidden="true"></span></button>
-<button type="button" id="forward" aria-label="10秒進める"><span class="seek-icon" aria-hidden="true"><i></i><small>10</small></span></button>
-<button type="button" id="next" aria-label="次の曲"><span class="track-skip-icon" aria-hidden="true"></span></button>
+<button type="button" id="previous" aria-label="前の曲">{{ icon("previous") }}</button>
+<button type="button" id="back" aria-label="10秒戻す">{{ icon("back") }}</button>
+<button type="button" id="play" aria-label="再生">{{ icon("play") }}</button>
+<button type="button" id="forward" aria-label="10秒進める">{{ icon("forward") }}</button>
+<button type="button" id="next" aria-label="次の曲">{{ icon("previous", "icon-mirror") }}</button>
 </div>
 <div class="timeline"><span id="elapsed">0:00</span><input id="seek" type="range" min="0" max="0" step="0.1" value="0" disabled aria-label="再生位置"><span id="duration">0:00</span></div>
 </div>
-<div class="settings"><button id="shuffle" aria-pressed="false" aria-label="シャッフル">⤨</button><button id="repeat" aria-label="リピートなし">↻</button><input id="volume" type="range" min="0" max="1" step="0.01" value="1" aria-label="音量"></div>
+<div class="settings"><button id="shuffle" aria-pressed="false" aria-label="シャッフル">{{ icon("shuffle") }}</button><button id="repeat" aria-label="リピートなし">{{ icon("repeat") }}</button><label class="volume">{{ icon("volume") }}<input id="volume" type="range" min="0" max="1" step="0.01" value="1" aria-label="音量"></label></div>
 </footer>
 <dialog id="playlist-dialog"><form method="dialog"><h2>プレイリストに追加</h2><label>保存先 <select id="playlist-select"></select></label><div class="dialog-actions"><button value="cancel" class="outline">キャンセル</button> <button value="add">追加</button></div></form></dialog>
 </body>

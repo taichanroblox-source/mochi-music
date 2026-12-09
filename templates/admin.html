@@ -8,6 +8,8 @@
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
+{% from "icons.html" import icon, icon_definitions %}
+{{ icon_definitions() }}
 <main class="admin">
 <a class="brand" href="/"><img src="/static/icon.svg" alt="" width="34" height="34"> mochi<span>music</span></a>
 <h1>管理画面</h1>
@@ -39,7 +41,7 @@
 <label>アーティスト<input name="artist" required maxlength="160" value="{{ track.artist }}"></label>
 <div class="admin-track-actions">
 <button type="submit">更新</button>
-<button type="submit" class="delete-track" form="delete-{{ track.id }}">曲を削除</button>
+<button type="submit" class="delete-track" form="delete-{{ track.id }}">{{ icon("trash") }} 曲を削除</button>
 </div>
 </form>
 <form id="delete-{{ track.id }}" action="{{ url_for('delete', track_id=track.id) }}" method="post">

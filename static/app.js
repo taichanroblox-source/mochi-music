@@ -76,8 +76,31 @@ function button(text, label, action, pressed) {
   return node;
 }
 
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.classList.add('icon');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const use = document.createElementNS(svg.namespaceURI, 'use');
+  use.setAttribute('href', '#icon-' + name);
+  svg.append(use);
+  return svg;
+}
+
+function iconButton(name, label, action, pressed) {
+  const control = button('', label, action, pressed);
+  control.append(icon(name));
+  return control;
+}
+
+function setIcon(control, name) {
+  control.querySelector('use').setAttribute('href', '#icon-' + name);
+}
+
 function coverFor(node, track, lazy = false) {
-  node.replaceChildren(element('span', 'cover-placeholder', '♫'));
+  const placeholder = element('span', 'cover-placeholder');
+  placeholder.append(icon('note'));
+  node.replaceChildren(placeholder);
   if (!track.cover) return;
   const img = element('img');
   img.alt = '';
@@ -163,26 +186,29 @@ function trackRow(track, results) {
   main.className = 'track-main';
   main.dataset.trackId = track.id;
   main.dataset.title = track.title;
-  main.append(element('strong', '', track.title),
+  const title = element('strong', 'track-title');
+  title.append(icon('levels'), element('span', '', track.title));
+  main.append(title,
     element('small', '', track.artist + ' · ' + formatTime(track.duration)));
   const actions = element('div', 'track-actions');
   const liked = favorites.includes(track.id);
-  actions.append(button(liked ? '♥' : '♡', liked ? 'お気に入りから外す' : 'お気に入りに追加', () => {
+  actions.append(iconButton('heart', liked ? 'お気に入りから外す' : 'お気に入りに追加', () => {
     favorites = liked ? favorites.filter(id => id !== track.id) : [...favorites, track.id];
     write('favorites', favorites);
     render();
   }, liked));
-  actions.append(button('＋', 'プレイリストに追加', () => openPlaylistDialog(track)));
+  actions.append(iconButton('playlist-add', 'プレイリストに追加', () => openPlaylistDialog(track)));
   const saved = Boolean(offline[track.id]);
-  actions.append(button(saved ? '✓' : '⇩', saved ? 'オフライン保存を解除' : 'オフライン保存',
+  actions.append(iconButton(saved ? 'saved' : 'offline', saved ? 'オフライン保存を解除' : 'オフライン保存',
     event => toggleOffline(track, event.currentTarget), saved));
-  const link = element('a', '', 'MP3');
+  const link = element('a', 'download-link');
+  link.append(icon('download'), element('span', '', 'MP3'));
   link.href = mediaUrl(track, 'download');
   link.setAttribute('aria-label', track.title + 'のMP3をダウンロード');
   link.title = 'MP3ダウンロード';
   actions.append(link);
   if (view === 'playlists' && playlistId) {
-    actions.append(button('×', 'このプレイリストから外す', () => {
+    actions.append(iconButton('close', 'このプレイリストから外す', () => {
       const playlist = playlists.find(item => item.id === playlistId);
       playlist.tracks = playlist.tracks.filter(id => id !== track.id);
       write('playlists', playlists);
@@ -394,7 +420,7 @@ audio.addEventListener('playing', () => {
 });
 function updatePlaybackControls() {
   const play = $('play');
-  play.classList.toggle('is-playing', !audio.paused);
+  setIcon(play, audio.paused ? 'play' : 'pause');
   play.setAttribute('aria-label', audio.paused ? '再生' : '一時停止');
   for (const main of $('tracks').querySelectorAll('[data-track-id]')) {
     const playing = main.dataset.trackId === active?.id && !audio.paused;
@@ -402,7 +428,7 @@ function updatePlaybackControls() {
     if (main.title === label) continue;
     main.title = label;
     main.setAttribute('aria-label', label);
-    main.firstElementChild.textContent = (playing ? '♫ ' : '') + main.dataset.title;
+    main.classList.toggle('is-playing', playing);
   }
 }
 
@@ -423,14 +449,16 @@ $('shuffle').addEventListener('click', () => {
 $('repeat').addEventListener('click', () => {
   repeat = (repeat + 1) % 3;
   audio.loop = repeat === 1;
-  $('repeat').textContent = repeat === 1 ? '↻¹' : '↻';
+  setIcon($('repeat'), repeat === 1 ? 'repeat-one' : 'repeat');
   $('repeat').setAttribute('aria-pressed', String(repeat > 0));
   $('repeat').setAttribute('aria-label', ['リピートなし', '1曲リピート', '全曲リピート'][repeat]);
 });
 audio.volume = Math.max(0, Math.min(1, Number(read('volume', 1)) || 0));
 $('volume').value = audio.volume;
+setIcon($('volume').parentElement, audio.volume === 0 ? 'muted' : 'volume');
 $('volume').addEventListener('input', () => {
   audio.volume = Number($('volume').value);
+  setIcon($('volume').parentElement, audio.volume === 0 ? 'muted' : 'volume');
   write('volume', audio.volume);
 });
 if ('mediaSession' in navigator) {
@@ -453,7 +481,9 @@ const root = document.documentElement;
 if (['light', 'dark'].includes(savedTheme)) root.dataset.theme = savedTheme;
 function syncThemeButton() {
   const dark = (root.dataset.theme ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
-  $('theme').setAttribute('aria-pressed', String(dark));
+  const theme = $('theme');
+  setIcon(theme, dark ? 'sun' : 'moon');
+  theme.setAttribute('aria-pressed', String(dark));
 }
 syncThemeButton();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncThemeButton);

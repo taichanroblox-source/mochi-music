@@ -1,8 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
-<rect width="192" height="192" rx="45" fill="#78513d"/>
-<circle cx="96" cy="96" r="62" fill="#483027"/>
-<circle cx="96" cy="96" r="52" fill="none" stroke="#a06b55" stroke-width="2"/>
-<circle cx="96" cy="96" r="43" fill="none" stroke="#a06b55" stroke-width="2"/>
-<circle cx="96" cy="96" r="28" fill="#edd5b2"/>
-<circle cx="96" cy="96" r="7" fill="#78513d"/>
+  <defs>
+    <linearGradient id="tile" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#ae775a"/>
+      <stop offset="1" stop-color="#654133"/>
+    </linearGradient>
+    <linearGradient id="vinyl" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#5b3e33"/>
+      <stop offset="1" stop-color="#261a18"/>
+    </linearGradient>
+  </defs>
+  <rect width="192" height="192" rx="45" fill="url(#tile)"/>
+  <rect x="3" y="3" width="186" height="186" rx="42" fill="none" stroke="#ffe1b8" stroke-opacity=".28" stroke-width="2"/>
+  <circle cx="96" cy="101" r="66" fill="#291b17" opacity=".35"/>
+  <circle cx="96" cy="94" r="65" fill="url(#vinyl)" stroke="#e9aa82" stroke-opacity=".48" stroke-width="2"/>
+  <g fill="none" stroke="#eead89" stroke-linecap="round" stroke-width="2">
+    <path opacity=".65" d="M45 93a51 51 0 0 1 43-49m59 51a51 51 0 0 1-43 49"/>
+    <path opacity=".38" d="M54 93a42 42 0 0 1 34-40m50 42a42 42 0 0 1-34 40"/>
+  </g>
+  <circle cx="96" cy="94" r="29" fill="#f4d6b0" stroke="#ffebd3" stroke-width="2"/>
+  <path fill="#734b3a" d="m97 78 15-3v7l-13 3v16a7 7 0 1 1-5-6.7V82a4 4 0 0 1 3-4z"/>
+  <path d="M149 41v12m-6-6h12" stroke="#fff0d0" stroke-linecap="round" stroke-width="3"/>
 </svg>

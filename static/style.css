@@ -46,6 +46,30 @@
 * {
   box-sizing: border-box;
 }
+.icon-definitions {
+  display: none;
+}
+.icon {
+  display: block;
+  width: var(--icon-size, 20px);
+  height: var(--icon-size, 20px);
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.icon-solid {
+  fill: currentColor;
+  stroke: none;
+}
+.icon-mirror {
+  transform: scaleX(-1);
+}
+.seek-ten {
+  stroke-width: 1.35;
+}
 body {
   margin: 0;
   background: var(--canvas);
@@ -141,15 +165,16 @@ small {
   gap: 6px;
 }
 .sidebar nav button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
   text-align: left;
   background: none;
   color: var(--sub);
   font-size: 13px;
 }
-.sidebar nav span {
-  display: inline-block;
-  width: 22px;
-  font-size: 18px;
+.sidebar nav button .icon {
   color: var(--accent);
 }
 .sidebar nav [aria-current] {
@@ -158,6 +183,11 @@ small {
   font-weight: 700;
 }
 .admin-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  --icon-size: 15px;
   font-size: 12px;
   color: var(--sub);
   margin-top: auto;
@@ -186,8 +216,13 @@ main {
   width: min(450px, 100%);
   color: var(--sub);
 }
-.search span {
-  font-size: 24px;
+#theme {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
 }
 .search input {
   width: 100%;
@@ -228,6 +263,10 @@ main {
   line-height: 1.7;
 }
 .hero button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  --icon-size: 17px;
   margin-top: 10px;
   background: #493125;
   color: #fff5e9;
@@ -235,9 +274,6 @@ main {
   font-weight: 700;
   font-size: 13px;
   padding: 12px 17px;
-}
-.hero button span {
-  margin-left: 8px;
 }
 .art {
   position: absolute;
@@ -344,6 +380,23 @@ main {
   overflow: hidden;
   white-space: nowrap;
 }
+.track-main .track-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.track-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.track-title .icon {
+  display: none;
+  --icon-size: 16px;
+  color: var(--accent);
+}
+.track-main.is-playing .icon {
+  display: block;
+}
 .track-actions {
   display: flex;
   align-items: center;
@@ -351,13 +404,33 @@ main {
 }
 .track-actions button,
 .track-actions a {
-  padding: 0.46rem 0.64rem;
-  border-radius: 8px;
-  background: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: transparent;
   color: var(--accent);
 }
-.track-actions [aria-pressed="true"] {
+.track-actions [aria-pressed="true"],
+.track-actions button:hover,
+.track-actions a:hover,
+.settings button:hover {
   background: var(--active);
+}
+.track-actions [aria-pressed="true"] use[href="#icon-heart"] {
+  fill: currentColor;
+}
+.download-link span {
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+}
+.cover-placeholder {
+  --icon-size: 19px;
 }
 .cover {
   display: grid;
@@ -431,8 +504,13 @@ main {
   gap: 6px;
 }
 .settings button {
-  background: none;
-  padding: 0.35rem 0.55rem;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  background: transparent;
+  color: var(--accent);
 }
 .controls {
   gap: clamp(6px, 2vw, 14px);
@@ -452,77 +530,13 @@ main {
 .controls #play {
   width: 50px;
   height: 50px;
+  --icon-size: 25px;
   background: var(--play);
   color: var(--panel);
 }
-.play-icon {
-  margin-inline-start: 3px;
-  border-block: 9px solid transparent;
-  border-inline-start: 14px solid currentColor;
-}
-.is-playing .play-icon {
-  width: 14px;
-  height: 18px;
-  margin: 0;
-  border: solid currentColor;
-  border-width: 0 4px;
-  border-radius: 1px;
-}
-.track-skip-icon {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-}
-.track-skip-icon::before {
-  content: "";
-  width: 2px;
-  height: 15px;
-  border-radius: 1px;
-  background: currentColor;
-}
-.track-skip-icon::after {
-  content: "";
-  border-block: 7px solid transparent;
-  border-inline-end: 11px solid currentColor;
-}
-#next .track-skip-icon {
-  transform: scaleX(-1);
-}
-.seek-icon {
-  position: relative;
-  display: grid;
-  place-items: end center;
-  width: 23px;
-  height: 24px;
-}
-.seek-icon i {
-  position: absolute;
-  inset: 2px 3px 6px;
-  border: 1.6px solid currentColor;
-  border-bottom-color: transparent;
-  border-radius: 50%;
-  transform: rotate(22deg);
-}
-.seek-icon i::after {
-  content: "";
-  position: absolute;
-  right: -2.7px;
-  top: 7px;
-  width: 5px;
-  height: 5px;
-  border: solid currentColor;
-  border-width: 0 1.6px 1.6px 0;
-  transform: rotate(28deg);
-}
-#back .seek-icon i {
-  transform: scaleX(-1) rotate(22deg);
-}
-.seek-icon small {
-  position: relative;
-  font-size: 10px;
-  font-weight: 650;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
+.controls #back,
+.controls #forward {
+  --icon-size: 23px;
 }
 .timeline {
   display: flex;
@@ -543,8 +557,17 @@ main {
 .settings {
   justify-content: flex-end;
 }
-.settings input {
-  max-width: 75px;
+.volume {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  width: 88px;
+  --icon-size: 16px;
+  color: var(--sub);
+}
+.volume input {
+  width: 100%;
 }
 .settings [aria-pressed="true"] {
   background: var(--active);
@@ -603,6 +626,10 @@ dialog::backdrop {
   gap: 8px;
 }
 .admin-track-actions .delete-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  --icon-size: 17px;
   color: light-dark(#a12d2b, #ffb4aa);
   border: 1px solid currentColor;
   background: transparent;
@@ -647,14 +674,14 @@ dialog::backdrop {
     padding: 3px 2px env(safe-area-inset-bottom);
   }
   .sidebar nav button {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
     font-size: 9px;
     text-align: center;
     max-width: 20%;
-    padding: 2px 5px;
-  }
-  .sidebar nav span {
-    display: block;
-    width: auto;
+    min-height: 44px;
+    padding: 2px 4px;
   }
   .player {
     bottom: calc(57px + env(safe-area-inset-bottom));
@@ -671,7 +698,7 @@ dialog::backdrop {
     grid-column: 2;
     grid-row: 1;
   }
-  .settings input {
+  .volume {
     display: none;
   }
   .now .cover {
@@ -707,19 +734,25 @@ dialog::backdrop {
   }
   .track-actions button,
   .track-actions a {
-    padding: 0.35rem;
+    width: 40px;
+    padding: 0;
+  }
+  .download-link span {
+    display: none;
   }
   .track .cover {
     width: 36px;
   }
 }
-@media (max-width: 365px) {
+@media (max-width: 420px) {
   .track {
     grid-template-columns: auto minmax(0, 1fr);
   }
   .track-actions {
     grid-column: 2;
   }
+}
+@media (max-width: 365px) {
   .hero-copy {
     max-width: 92%;
   }
