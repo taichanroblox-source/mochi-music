@@ -101,7 +101,7 @@ function coverFor(node, track, lazy = false) {
   const placeholder = element('span', 'cover-placeholder');
   placeholder.append(icon('note'));
   node.replaceChildren(placeholder);
-  if (!track.cover) return;
+  if (!track?.cover) return;
   const img = element('img');
   img.alt = '';
   img.loading = lazy ? 'lazy' : 'eager';
@@ -249,13 +249,22 @@ function playlistCard(playlist, detail, action, pressed) {
 
 function renderPlaylists() {
   const selected = playlists.find(item => item.id === playlistId);
-  $('playlist-list').replaceChildren(...playlists.map(playlist =>
-    playlistCard(playlist, playlist.tracks.length + ' 曲', () => {
+  const known = knownTracks();
+  $('playlist-list').replaceChildren(...playlists.map(playlist => {
+    const card = playlistCard(playlist, playlist.tracks.length + ' 曲', () => {
       playlistId = playlist.id;
       $('search').value = '';
       render();
       $('playlist-title').focus();
-    }, playlist === selected)));
+    }, playlist === selected);
+    const artwork = element('span', 'cover playlist-artwork');
+    artwork.setAttribute('aria-hidden', 'true');
+    const firstCover = playlist.tracks.find(id => known.get(id)?.cover);
+    coverFor(artwork, known.get(firstCover), true);
+    card.firstElementChild.replaceWith(artwork);
+    card.classList.add('playlist-tile');
+    return card;
+  }));
   $('playlist-detail').hidden = !selected;
   if (selected) {
     $('playlist-title').textContent = selected.name + ' · ' + selected.tracks.length + ' 曲';
