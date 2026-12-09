@@ -563,6 +563,9 @@ main {
   position: absolute;
   inset: 0;
 }
+.playlist-tile:hover .playlist-artwork {
+  filter: brightness(1.08);
+}
 .playlist-tile .playlist-card-text {
   gap: 4px;
   padding: 0 4px 4px;
@@ -573,19 +576,28 @@ main {
     gap: 9px;
   }
 }
+.playlist-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  --icon-size: 16px;
+  margin-bottom: 12px;
+  color: var(--accent);
+  font-size: 13px;
+}
 .playlist-detail {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-top: 22px;
   padding-block: 0 9px;
   border-bottom: 1px solid var(--line);
 }
-.playlist-detail h3 {
+.playlist-detail p {
   margin: 0;
-  overflow-wrap: anywhere;
-  font-size: 17px;
+  color: var(--sub);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 .playlist-detail button {
   padding: 6px 10px;

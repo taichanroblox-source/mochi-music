@@ -135,18 +135,31 @@ function visibleTracks() {
     track && (track.title + ' ' + track.artist).normalize('NFKC').toLocaleLowerCase('ja').includes(query));
 }
 
-function changeView(next) {
-  view = next;
+function changeView(next, id = null) {
+  const route = next === 'all' ? '' : next + (id ? '/' + encodeURIComponent(id) : '');
+  if (location.hash.slice(1) === route) renderRoute();
+  else location.hash = route;
+}
+
+function renderRoute(focusHeading = true) {
+  const [page, ...path] = location.hash.slice(1).split('/');
+  const navigation = document.querySelectorAll('[data-view]');
+  view = [...navigation].some(node => node.dataset.view === page) ? page : 'all';
+  const id = path.join('/');
+  playlistId = view === 'playlists' ?
+    playlists.find(playlist => encodeURIComponent(playlist.id) === id)?.id ?? null : null;
   const search = $('search');
   search.value = '';
-  const searchLabel = next === 'playlists' ? '選んだプレイリスト内を検索' : '曲やアーティストを検索';
+  const searchLabel = view === 'playlists' ? (playlistId ? 'リスト内を検索' : 'プレイリストを検索') :
+    '曲やアーティストを検索';
   search.placeholder = searchLabel;
   search.setAttribute('aria-label', searchLabel);
-  for (const node of document.querySelectorAll('[data-view]')) {
-    if (node.dataset.view === next) node.setAttribute('aria-current', 'page');
+  for (const node of navigation) {
+    if (node.dataset.view === view) node.setAttribute('aria-current', 'page');
     else node.removeAttribute('aria-current');
   }
   render();
+  if (focusHeading && view === 'playlists') $('section-title').focus();
 }
 
 function render() {
@@ -155,15 +168,26 @@ function render() {
     offline: 'オフライン', playlists: 'プレイリスト'};
   const searching = Boolean($('search').value.trim());
   $('hero').hidden = view !== 'all' || searching;
-  $('section-title').textContent = searching && view !== 'playlists' ? '検索結果' : titles[view];
+  const selected = view === 'playlists' ? playlists.find(item => item.id === playlistId) : null;
+  const gallery = view === 'playlists' && !selected;
+  $('section-title').textContent = selected ? selected.name : searching && !gallery ? '検索結果' : titles[view];
   $('count').textContent = catalogReady && view !== 'playlists' ? results.length + ' 曲' : '';
-  $('playlist-tools').hidden = view !== 'playlists';
-  if (view === 'playlists') renderPlaylists();
+  $('playlist-tools').hidden = !gallery;
+  $('playlist-back').hidden = !selected;
+  $('playlist-detail').hidden = !selected;
+  if (gallery) renderPlaylists();
+  if (selected) {
+    const known = knownTracks();
+    const durations = selected.tracks.map(id => known.get(id)?.duration);
+    const total = durations.every(Number.isFinite) && durations.length ?
+      ' · 合計 ' + formatTime(durations.reduce((sum, duration) => sum + duration, 0)) : '';
+    $('playlist-summary').textContent = selected.tracks.length + ' 曲' + total;
+  }
 
   const rows = $('tracks');
   rows.replaceChildren(...results.map(track => trackRow(track, results)));
   updatePlaybackControls();
-  if (results.length) return;
+  if (results.length || (gallery && $('playlist-list').childElementCount)) return;
   const messages = {
     all: 'まだ曲が登録されていないよ。',
     favorites: 'ハートを押した曲がここに並ぶよ。',
@@ -172,14 +196,14 @@ function render() {
     playlists: playlistId ? 'ここに追加した曲が表示されるよ。' : 'プレイリストを作ると、ここから曲をまとめて聴けるよ。',
   };
   let message = searching ? '一致する曲が見つからなかったよ。' : messages[view];
-  if (view === 'all' && !catalogReady) message = '曲を読み込み中…';
+  if ((view === 'all' || selected?.tracks.length) && !catalogReady) message = '曲を読み込み中…';
+  else if (selected?.tracks.length && !searching) message = '表示できる曲がないよ。';
   else if (view === 'all' && catalogError) message = '曲一覧を取得できなかったよ。通信を確認してね。';
-  if (view === 'playlists' && playlistId && !searching) {
+  if (selected && !selected.tracks.length && !searching) {
     const empty = element('div', 'empty playlist-empty');
     empty.append(element('p', '', message),
       button('曲一覧から追加する', '曲一覧から追加する', () => {
         changeView('all');
-        $('search').focus();
       }));
     rows.append(empty);
   } else {
@@ -248,15 +272,13 @@ function playlistCard(playlist, detail, action, pressed) {
 }
 
 function renderPlaylists() {
-  const selected = playlists.find(item => item.id === playlistId);
   const known = knownTracks();
-  $('playlist-list').replaceChildren(...playlists.map(playlist => {
+  const query = $('search').value.trim().normalize('NFKC').toLocaleLowerCase('ja');
+  const matches = playlists.filter(playlist => playlist.name.normalize('NFKC').toLocaleLowerCase('ja').includes(query));
+  $('playlist-list').replaceChildren(...matches.map(playlist => {
     const card = playlistCard(playlist, playlist.tracks.length + ' 曲', () => {
-      playlistId = playlist.id;
-      $('search').value = '';
-      render();
-      $('playlist-title').focus();
-    }, playlist === selected);
+      changeView('playlists', playlist.id);
+    });
     const artwork = element('span', 'cover playlist-artwork');
     artwork.setAttribute('aria-hidden', 'true');
     const firstCover = playlist.tracks.find(id => known.get(id)?.cover);
@@ -265,19 +287,16 @@ function renderPlaylists() {
     card.classList.add('playlist-tile');
     return card;
   }));
-  $('playlist-detail').hidden = !selected;
-  if (selected) {
-    $('playlist-title').textContent = selected.name + ' · ' + selected.tracks.length + ' 曲';
-  }
 }
+
+$('playlist-back').addEventListener('click', () => changeView('playlists'));
 
 $('delete-playlist').addEventListener('click', () => {
   if (!playlistId || !window.confirm('このプレイリストを削除する？')) return;
   playlists = playlists.filter(item => item.id !== playlistId);
-  playlistId = playlists[0]?.id ?? null;
   write('playlists', playlists);
-  render();
-  $(playlistId ? 'playlist-title' : 'playlist-name').focus();
+  window.history.replaceState(null, '', '#playlists');
+  renderRoute();
 });
 
 function createPlaylist(name, trackId) {
@@ -330,11 +349,9 @@ $('new-playlist').addEventListener('submit', event => {
   const form = event.currentTarget;
   const name = form.elements.name.value.trim();
   if (!name) return;
-  playlistId = createPlaylist(name).id;
-  $('search').value = '';
+  const playlist = createPlaylist(name);
   form.reset();
-  render();
-  $('playlist-title').focus();
+  changeView('playlists', playlist.id);
 });
 
 async function getOffline(cache) {
@@ -603,8 +620,7 @@ async function refreshCatalog() {
 }
 
 async function init() {
-  playlistId = playlists[0]?.id ?? null;
-  render();
+  renderRoute(false);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   refreshCatalog();
   if ('caches' in window) {
@@ -616,5 +632,6 @@ async function init() {
     }
   }
 }
+window.addEventListener('hashchange', () => renderRoute());
 window.addEventListener('online', refreshCatalog);
 init();

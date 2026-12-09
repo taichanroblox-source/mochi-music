@@ -42,6 +42,7 @@
 <div class="art" aria-hidden="true"><div class="record"><i></i></div><span class="sparkle">✦</span><span class="dot"></span></div>
 </section>
 <section class="library" aria-labelledby="section-title">
+<button id="playlist-back" class="outline playlist-back" type="button" hidden>{{ icon("arrow", "icon-mirror") }} プレイリスト一覧へ</button>
 <div class="section-head"><h2 id="section-title" tabindex="-1">最近追加された曲</h2><span id="count"></span></div>
 <div id="playlist-tools" hidden>
 <form id="new-playlist" class="playlist-form">
@@ -52,10 +53,10 @@
 </div>
 </form>
 <div id="playlist-list" class="playlist-list" role="group" aria-label="プレイリスト一覧"></div>
-<div id="playlist-detail" class="playlist-detail" hidden>
-<h3 id="playlist-title" tabindex="-1"></h3>
-<button id="delete-playlist" class="outline" type="button" aria-label="このプレイリストを削除">{{ icon("trash") }} 削除</button>
 </div>
+<div id="playlist-detail" class="playlist-detail" hidden>
+<p id="playlist-summary"></p>
+<button id="delete-playlist" class="outline" type="button" aria-label="このプレイリストを削除">{{ icon("trash") }} 削除</button>
 </div>
 <div id="tracks"></div>
 </section>
