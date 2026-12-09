@@ -393,8 +393,9 @@ audio.addEventListener('playing', () => {
   if (view === 'history') render();
 });
 function updatePlaybackControls() {
-  $('play').textContent = audio.paused ? '▶' : 'Ⅱ';
-  $('play').setAttribute('aria-label', audio.paused ? '再生' : '一時停止');
+  const play = $('play');
+  play.classList.toggle('is-playing', !audio.paused);
+  play.setAttribute('aria-label', audio.paused ? '再生' : '一時停止');
   for (const main of $('tracks').querySelectorAll('[data-track-id]')) {
     const playing = main.dataset.trackId === active?.id && !audio.paused;
     const label = (playing ? '一時停止 ' : '再生 ') + main.dataset.title;

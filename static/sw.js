@@ -1,7 +1,7 @@
 'use strict';
 
 // Bump the shell version when deploying changes to its files.
-const shell = 'mochi-shell-v2';
+const shell = 'mochi-shell-v3';
 const coverCache = 'mochi-covers-v1';
 const coverLimit = 160;
 const audioCache = 'mochi-audio-v1';

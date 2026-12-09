@@ -430,20 +430,99 @@ main {
   justify-content: center;
   gap: 6px;
 }
-.controls button,
 .settings button {
   background: none;
   padding: 0.35rem 0.55rem;
 }
-.controls small {
-  font-size: 9px;
+.controls {
+  gap: clamp(6px, 2vw, 14px);
+}
+.controls button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+}
+.controls button:hover {
+  background: var(--active);
 }
 .controls #play {
-  border-radius: 50%;
-  width: 38px;
-  height: 38px;
+  width: 50px;
+  height: 50px;
   background: var(--play);
   color: var(--panel);
+}
+.play-icon {
+  margin-inline-start: 3px;
+  border-block: 9px solid transparent;
+  border-inline-start: 14px solid currentColor;
+}
+.is-playing .play-icon {
+  width: 14px;
+  height: 18px;
+  margin: 0;
+  border: solid currentColor;
+  border-width: 0 4px;
+  border-radius: 1px;
+}
+.track-skip-icon {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.track-skip-icon::before {
+  content: "";
+  width: 2px;
+  height: 15px;
+  border-radius: 1px;
+  background: currentColor;
+}
+.track-skip-icon::after {
+  content: "";
+  border-block: 7px solid transparent;
+  border-inline-end: 11px solid currentColor;
+}
+#next .track-skip-icon {
+  transform: scaleX(-1);
+}
+.seek-icon {
+  position: relative;
+  display: grid;
+  place-items: end center;
+  width: 23px;
+  height: 24px;
+}
+.seek-icon i {
+  position: absolute;
+  inset: 2px 3px 6px;
+  border: 1.6px solid currentColor;
+  border-bottom-color: transparent;
+  border-radius: 50%;
+  transform: rotate(22deg);
+}
+.seek-icon i::after {
+  content: "";
+  position: absolute;
+  right: -2.7px;
+  top: 7px;
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(28deg);
+}
+#back .seek-icon i {
+  transform: scaleX(-1) rotate(22deg);
+}
+.seek-icon small {
+  position: relative;
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 .timeline {
   display: flex;
@@ -517,8 +596,19 @@ dialog::backdrop {
   display: block;
   margin: 12px 0;
 }
-.panel details {
-  margin-top: 12px;
+.admin-track-actions {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.admin-track-actions .delete-track {
+  color: light-dark(#a12d2b, #ffb4aa);
+  border: 1px solid currentColor;
+  background: transparent;
+}
+.admin-track-actions .delete-track:hover {
+  background: var(--active);
 }
 @media (max-width: 760px) {
   .layout {
@@ -586,13 +676,6 @@ dialog::backdrop {
   }
   .now .cover {
     width: 32px;
-  }
-  .controls #play {
-    width: 32px;
-    height: 32px;
-  }
-  .controls button {
-    padding: 2px 8px;
   }
   #notice {
     bottom: calc(163px + env(safe-area-inset-bottom));
