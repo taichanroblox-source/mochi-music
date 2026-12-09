@@ -34,6 +34,7 @@ let playlistId = null;
 let addTrack = null;
 let active = null;
 let queue = [];
+let orderedPlaylistQueue = null;
 let shuffle = false;
 let repeat = 0;
 let pendingPosition = 0;
@@ -182,6 +183,9 @@ function render() {
     const total = durations.every(Number.isFinite) && durations.length ?
       ' · 合計 ' + formatTime(durations.reduce((sum, duration) => sum + duration, 0)) : '';
     $('playlist-summary').textContent = selected.tracks.length + ' 曲' + total;
+    const playable = selected.tracks.some(id => known.has(id));
+    $('playlist-play').disabled = !playable;
+    $('playlist-mix').disabled = !playable;
   }
 
   const rows = $('tracks');
@@ -217,9 +221,19 @@ function trackRow(track, results) {
   cover.setAttribute('aria-hidden', 'true');
   coverFor(cover, track, true);
   const main = button('', '再生 ' + track.title, () => {
+    if (active?.id === track.id) {
+      if (!audio.paused) {
+        audio.pause();
+        return;
+      }
+      if (orderedPlaylistQueue) {
+        playTrack(track);
+        return;
+      }
+    }
+    orderedPlaylistQueue = null;
     queue = results.map(item => item.id);
-    if (active?.id === track.id && !audio.paused) audio.pause();
-    else playTrack(track);
+    playTrack(track);
   });
   main.className = 'track-main';
   main.dataset.trackId = track.id;
@@ -437,13 +451,48 @@ function playTrack(track) {
   });
 }
 
+function shuffledTracks(ids) {
+  const ordered = [...ids];
+  for (let index = ordered.length - 1; index > 0; index--) {
+    const swap = Math.floor(Math.random() * (index + 1));
+    [ordered[index], ordered[swap]] = [ordered[swap], ordered[index]];
+  }
+  return ordered;
+}
+
+function setShuffle(enabled) {
+  shuffle = enabled;
+  $('shuffle').setAttribute('aria-pressed', String(enabled));
+}
+
+function startPlaylist(mix) {
+  const playlist = playlists.find(item => item.id === playlistId);
+  if (!playlist) return;
+  const known = knownTracks();
+  const ids = playlist.tracks.filter(id => known.has(id));
+  if (!ids.length) return;
+
+  orderedPlaylistQueue = ids;
+  queue = mix ? shuffledTracks(ids) : ids;
+  setShuffle(mix);
+  const first = known.get(queue[0]);
+  if (active?.id === first.id) {
+    pendingPosition = 0;
+    if (audio.currentTime > 0) seekTo(0);
+  }
+  playTrack(first);
+}
+
+$('playlist-play').addEventListener('click', () => startPlaylist(false));
+$('playlist-mix').addEventListener('click', () => startPlaylist(true));
+
 function advance(direction, wrap = true) {
   const known = knownTracks();
   const currentQueue = (queue.length ? queue : visibleTracks().map(item => item.id)).filter(id => known.has(id));
   if (!currentQueue.length) return;
   const index = currentQueue.indexOf(active?.id);
   let candidate = index < 0 ? 0 : index + direction;
-  if (shuffle && currentQueue.length > 1) {
+  if (shuffle && !orderedPlaylistQueue && currentQueue.length > 1) {
     const alternatives = currentQueue.filter(id => id !== active?.id);
     playTrack(known.get(alternatives[Math.floor(Math.random() * alternatives.length)]));
     return;
@@ -519,8 +568,10 @@ $('previous').addEventListener('click', () => advance(-1));
 $('next').addEventListener('click', () => advance(1));
 seek.addEventListener('input', () => seekTo(Number(seek.value)));
 $('shuffle').addEventListener('click', () => {
-  shuffle = !shuffle;
-  $('shuffle').setAttribute('aria-pressed', String(shuffle));
+  setShuffle(!shuffle);
+  if (!orderedPlaylistQueue) return;
+  queue = shuffle ? [active.id, ...shuffledTracks(orderedPlaylistQueue.filter(id => id !== active.id))] :
+    orderedPlaylistQueue;
 });
 $('repeat').addEventListener('click', () => {
   repeat = (repeat + 1) % 3;

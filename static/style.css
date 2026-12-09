@@ -593,6 +593,34 @@ main {
   padding-block: 0 9px;
   border-bottom: 1px solid var(--line);
 }
+.playlist-playback {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.playlist-detail .playlist-playback button {
+  min-height: 42px;
+  padding-inline: 14px;
+  font-size: 13px;
+  font-weight: 700;
+}
+#playlist-play {
+  background: var(--play);
+  color: var(--panel);
+}
+.playlist-playback button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+@media (max-width: 600px) {
+  .playlist-detail {
+    flex-wrap: wrap;
+  }
+  .playlist-playback {
+    order: 1;
+    width: 100%;
+  }
+}
 .playlist-detail p {
   margin: 0;
   color: var(--sub);

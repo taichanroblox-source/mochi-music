@@ -56,6 +56,10 @@
 </div>
 <div id="playlist-detail" class="playlist-detail" hidden>
 <p id="playlist-summary"></p>
+<div class="playlist-playback" role="group" aria-label="プレイリストの再生">
+<button id="playlist-play" type="button">{{ icon("play") }} 再生</button>
+<button id="playlist-mix" class="outline" type="button">{{ icon("shuffle") }} ミックス</button>
+</div>
 <button id="delete-playlist" class="outline" type="button" aria-label="このプレイリストを削除">{{ icon("trash") }} 削除</button>
 </div>
 <div id="tracks"></div>
