@@ -31,9 +31,23 @@ class Catalog:
             finally:
                 db.close()
 
+    def sql(self, statement):
+        return statement.replace("?", "%s") if self.url else statement
+
+    @contextmanager
+    def restore_slot(self, track_id):
+        with self.connect() as db:
+            if self.url:
+                # All app workers serialize restores before checking the catalog or storage.
+                db.execute("SELECT pg_advisory_xact_lock(719106028)")
+            else:
+                db.execute("BEGIN IMMEDIATE")
+            exists = db.execute(self.sql("SELECT 1 FROM tracks WHERE id = ?"), (track_id,)).fetchone()
+            yield None if exists else db
+
     def run(self, sql, args=(), fetch=False):
         with self.connect() as db:
-            cursor = db.execute(sql.replace("?", "%s") if self.url else sql, args)
+            cursor = db.execute(self.sql(sql), args)
             if fetch:
                 return [dict(row) for row in cursor.fetchall()]
 
@@ -73,6 +87,23 @@ class LocalMedia:
     def __init__(self, directory):
         self.directory = directory / "media"
         self.directory.mkdir(exist_ok=True)
+
+    def open_read(self, key):
+        return (self.directory / key).open("rb")
+
+    def exists(self, key):
+        return (self.directory / key).exists()
+
+    def put_new(self, key, path, mime):
+        target = self.directory / key
+        with path.open("rb") as source:
+            destination = target.open("xb")
+            try:
+                with destination:
+                    shutil.copyfileobj(source, destination)
+            except OSError:
+                target.unlink()
+                raise
 
     def put(self, key, path, mime):
         shutil.copyfile(path, self.directory / key)
@@ -116,6 +147,32 @@ class SupabaseMedia:
                 read_timeout=20,
             ),
         )
+
+    def open_read(self, key):
+        return self.client.get_object(Bucket=self.bucket, Key=key)["Body"]
+
+    def exists(self, key):
+        from botocore.exceptions import ClientError
+
+        try:
+            self.client.head_object(Bucket=self.bucket, Key=key)
+        except ClientError as error:
+            if error.response["Error"]["Code"] in {"404", "NoSuchKey", "NotFound"}:
+                return False
+            raise
+        return True
+
+    def put_new(self, key, path, mime):
+        from botocore.exceptions import ClientError
+
+        try:
+            with path.open("rb") as source:
+                self.client.put_object(Bucket=self.bucket, Key=key, Body=source,
+                                       ContentType=mime, IfNoneMatch="*")
+        except ClientError as error:
+            if error.response.get("ResponseMetadata", {}).get("HTTPStatusCode") == 412:
+                raise FileExistsError(key) from error
+            raise
 
     def put(self, key, path, mime):
         with path.open("rb") as source:

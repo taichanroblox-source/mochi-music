@@ -1020,3 +1020,24 @@ dialog::backdrop {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.admin-backup {
+  display: grid;
+  gap: 1rem;
+}
+.admin-backup h2, .admin-backup p {
+  margin: 0;
+}
+.admin-backup form {
+  display: grid;
+  gap: .6rem;
+  justify-items: start;
+  min-width: 0;
+}
+.admin-backup input[type="file"], .admin-backup progress {
+  max-width: 100%;
+}
+.admin-backup progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
