@@ -26,7 +26,7 @@ function createOfflineLibrary(onUpdate) {
   let priority;
   let playbackPending = false;
   let playbackTimer;
-  let status = supported ? '自動保存を準備中…' : 'このブラウザでは自動保存を利用できないよ。';
+  let saving = false;
 
   function report() {
     const saved = Object.fromEntries([...stored].filter(([, entry]) => entry.audio && entry.track)
@@ -36,11 +36,7 @@ function createOfflineLibrary(onUpdate) {
       const entry = stored.get(track.id);
       return entry?.audio && (!track.cover || entry.covers.has(track.cover));
     }).length;
-    let bytes = 0;
-    for (const entry of stored.values()) {
-      bytes += entry.audio + [...entry.covers.values()].reduce((sum, size) => sum + size, 0);
-    }
-    onUpdate({saved, complete, total: current.length, bytes, status});
+    onUpdate({saved, complete, total: current.length, saving: saving && complete < current.length});
   }
 
   function entryFor(track) {
@@ -76,12 +72,17 @@ function createOfflineLibrary(onUpdate) {
       const metadata = response.headers.get('X-Mochi-Track');
       let track;
       try { track = metadata && JSON.parse(decodeURIComponent(metadata)); } catch {}
-      track = stored.get(id)?.track || track;
       if (!stored.has(id)) stored.set(id, {track: null, audio: 0, covers: new Map()});
       const entry = stored.get(id);
-      if (track?.id === id) entry.track = track;
-      if (kind === 'audio') entry.audio = await sizeOf(response);
-      else entry.covers.set(url.searchParams.get('v'), await sizeOf(response));
+      if (kind === 'audio') {
+        entry.audio = await sizeOf(response);
+        if (track?.id === id) {
+          entry.track ??= track;
+          entry.originalCover = track.cover;
+        }
+      } else {
+        entry.covers.set(url.searchParams.get('v'), await sizeOf(response));
+      }
     }
     report();
   }
@@ -91,7 +92,12 @@ function createOfflineLibrary(onUpdate) {
     const cached = await cache.match(url);
     if (cached) return sizeOf(cached);
     let response;
-    if (kind === 'cover') response = await (await caches.open(coverCache)).match(url);
+    if (kind === 'cover') {
+      if (stored.get(track.id)?.originalCover === track.cover) {
+        response = await cache.match('/media/' + track.id + '/cover');
+      }
+      response ??= await (await caches.open(coverCache)).match(url);
+    }
     // An explicit delivery parameter bypasses the worker's streaming and runtime caches.
     response ??= await fetch(url + (url.includes('?') ? '&' : '?') + 'delivery=offline', {
       signal: AbortSignal.any([signal, AbortSignal.timeout(90000)]),
@@ -121,7 +127,6 @@ function createOfflineLibrary(onUpdate) {
       await inspect(cache);
       return cache;
     } catch {
-      status = '端末の保存領域を開けなかったよ。';
       report();
       return null;
     }
@@ -130,21 +135,19 @@ function createOfflineLibrary(onUpdate) {
   async function run() {
     const cache = await initialized;
     if (!cache || !catalog || playbackPending || !navigator.onLine) return;
-    status = 'オフライン用に保存中…';
-    report();
-    const attempted = new Set();
-    let failures = false;
-    let quota = false;
+    const failed = new Set();
     while (navigator.onLine && !playbackPending) {
       const pending = catalog.filter(track => {
         const entry = stored.get(track.id);
-        return !attempted.has(track.id) &&
+        return !failed.has(mediaUrl(track, 'cover')) &&
           (!entry.audio || (track.cover && !entry.covers.has(track.cover)));
       });
       const track = pending.find(item => item.id === priority) ?? pending[0];
       if (!track) break;
       const job = new AbortController();
-      controller = job;
+      controller = {job, trackId: track.id};
+      saving = true;
+      report();
       const entry = stored.get(track.id);
       const store = async () => {
         if (!entry.audio) {
@@ -160,22 +163,16 @@ function createOfflineLibrary(onUpdate) {
         if (navigator.locks) {
           await navigator.locks.request('mochi-offline-media', {signal: job.signal}, store);
         } else await store();
-        attempted.add(track.id);
       } catch (error) {
         if (!job.signal.aborted) {
-          attempted.add(track.id);
-          failures = true;
-          quota = error.name === 'QuotaExceededError';
-          if (quota) break;
+          failed.add(mediaUrl(track, 'cover'));
+          if (error.name === 'QuotaExceededError') break;
         }
       } finally {
         controller = null;
       }
     }
-    status = quota ? '空き容量が足りないよ。空きを増やしてから同期してね。' :
-      !navigator.onLine ? '再接続すると保存を再開するよ。' :
-      playbackPending ? '再生の読み込みを優先中…' :
-      failures ? '一部を保存できなかったよ。自動で再試行するよ。' : '同期完了';
+    saving = false;
     report();
   }
 
@@ -190,6 +187,10 @@ function createOfflineLibrary(onUpdate) {
     if (!playbackPending) return;
     clearTimeout(playbackTimer);
     playbackPending = false;
+    resume();
+  }
+
+  function resume() {
     if (running) running.then(() => sync());
     else sync();
   }
@@ -197,21 +198,20 @@ function createOfflineLibrary(onUpdate) {
   function prioritize(track) {
     if (!supported || !navigator.onLine || stored.get(track.id)?.audio) return;
     priority = track.id;
+    if (controller?.trackId === track.id) return;
     playbackPending = true;
-    controller?.abort();
+    controller?.job.abort();
+    saving = false;
+    report();
     clearTimeout(playbackTimer);
     playbackTimer = setTimeout(resumePlaybackSync, 12000);
   }
 
   return {
-    supported, sync, setCatalog, prioritize, resumePlaybackSync,
+    supported, sync, setCatalog, prioritize, resumePlaybackSync, resume,
     disconnect() {
-      controller?.abort();
-      status = '再接続すると保存を再開するよ。';
-      report();
-    },
-    setStatus(message) {
-      status = message;
+      controller?.job.abort();
+      saving = false;
       report();
     },
     ready: initialized,

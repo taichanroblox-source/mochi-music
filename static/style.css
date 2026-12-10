@@ -982,43 +982,17 @@ dialog::backdrop {
 .offline-panel {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
-  gap: .75rem 1rem;
-  margin-block: 0 1rem;
-  padding: .8rem 1rem;
-  border: 1px solid var(--line);
-  border-radius: 1rem;
+  gap: .25rem .65rem;
+  margin-block: 0 .65rem;
 }
-.offline-detail {
-  display: grid;
-  grid-template-columns: repeat(2, max-content);
-  align-items: center;
-  gap: .3rem .8rem;
-  max-width: 100%;
-}
-.offline-detail progress, .offline-detail small {
-  grid-column: 1 / -1;
-}
-.offline-detail progress {
-  width: 100%;
+.offline-panel progress {
+  width: 6rem;
+  height: .4rem;
   accent-color: var(--accent);
 }
-.saved-track {
-  display: inline-flex;
-  align-items: center;
-}
-.saved-track svg {
-  width: 1.1rem;
-  height: 1.1rem;
-}
-.offline-panel[hidden], .saved-track[hidden] {
+.offline-panel[hidden] {
   display: none;
-}
-@media (max-width: 380px) {
-  .offline-detail {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 .admin-backup {

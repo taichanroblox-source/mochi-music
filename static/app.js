@@ -24,6 +24,7 @@ function write(key, value) {
 
 let tracks = [];
 let offline = {};
+let offlineSaving = false;
 let favorites = read('favorites', []);
 let playlists = read('playlists', []);
 let history = read('history', []);
@@ -162,7 +163,7 @@ function render() {
     offline: 'オフライン', playlists: 'プレイリスト'};
   const searching = Boolean($('search').value.trim());
   $('hero').hidden = view !== 'all' || searching;
-  $('offline-panel').hidden = !['all', 'offline'].includes(view);
+  updateOfflineVisibility();
   const selected = view === 'playlists' ? playlists.find(item => item.id === playlistId) : null;
   const gallery = view === 'playlists' && !selected;
   $('section-title').textContent = selected ? selected.name : searching && !gallery ? '検索結果' : titles[view];
@@ -248,12 +249,6 @@ function trackRow(track, results) {
   add.append(element('span', '', '追加'));
   actions.append(add);
   row.dataset.trackId = track.id;
-  const saved = element('span', 'saved-track');
-  saved.hidden = !offline[track.id];
-  saved.title = '音声を保存済み';
-  saved.setAttribute('aria-label', saved.title);
-  saved.append(icon('saved'));
-  actions.append(saved);
   const link = element('a', 'download-link');
   link.append(icon('download'), element('span', '', 'MP3'));
   link.href = mediaUrl(track, 'download');
@@ -584,37 +579,40 @@ function renderCatalog() {
   render();
 }
 
-function showOfflineProgress({saved, complete, total, bytes, status}) {
-  const listChanged = Object.keys(saved).length !== Object.keys(offline).length;
+function updateOfflineVisibility() {
+  $('offline-panel').hidden = !offlineSaving || !['all', 'offline'].includes(view);
+}
+
+function showOfflineProgress({saved, complete, total, saving}) {
+  const previous = offline;
   offline = saved;
-  const progress = $('offline-progress');
-  progress.max = total || 1;
-  progress.value = complete;
-  const megabytes = new Intl.NumberFormat('ja', {maximumFractionDigits: 2}).format(bytes / 1048576);
-  $('offline-count').textContent = complete + ' / ' + total + ' 曲 · ' + megabytes + ' MiB';
-  const message = navigator.onLine ? status : 'オフライン · 保存済みの曲を再生できるよ。';
-  if ($('offline-status').textContent !== message) $('offline-status').textContent = message;
-  if (view === 'offline' && listChanged) render();
-  else {
-    for (const row of $('tracks').querySelectorAll('article[data-track-id]')) {
-      row.querySelector('.saved-track').hidden = !offline[row.dataset.trackId];
-    }
+  offlineSaving = saving;
+  updateOfflineVisibility();
+  if (saving) {
+    const progress = $('offline-progress');
+    progress.max = total;
+    progress.value = complete;
+    const message = '自動保存中 · ' + complete + ' / ' + total + ' 曲';
+    if ($('offline-count').textContent !== message) $('offline-count').textContent = message;
   }
+  if (view === 'offline' && Object.keys(saved).some(id => !previous[id])) render();
 }
 
 const offlineLibrary = createOfflineLibrary(showOfflineProgress);
 let refreshing;
+let catalogRequest;
 let catalogETag;
 
 function refreshCatalog() {
   if (refreshing) return refreshing;
   if (!navigator.onLine) return;
-  $('offline-sync').disabled = true;
-  if (offlineLibrary.supported) offlineLibrary.setStatus('曲一覧を確認中…');
+  catalogRequest = new AbortController();
+  const request = catalogRequest;
+  const timeout = setTimeout(() => request.abort(), 45000);
   refreshing = (async () => {
     try {
       const response = await fetch('/api/tracks', {
-        cache: 'no-store', signal: AbortSignal.timeout(45000),
+        cache: 'no-store', signal: request.signal,
         headers: catalogETag ? {'If-None-Match': catalogETag} : {},
       });
       if (response.status === 304 && catalogETag) {
@@ -646,12 +644,10 @@ function refreshCatalog() {
         catalogError = true;
         renderCatalog();
       }
-      if (offlineLibrary.supported) {
-        offlineLibrary.setStatus('曲一覧に接続できないよ。保存済みの曲は聴けるよ。');
-      }
     } finally {
+      clearTimeout(timeout);
       refreshing = null;
-      $('offline-sync').disabled = !navigator.onLine;
+      catalogRequest = null;
     }
   })();
   return refreshing;
@@ -659,13 +655,8 @@ function refreshCatalog() {
 
 async function init() {
   renderRoute(false);
-  $('offline-sync').disabled = !navigator.onLine;
-  if (!offlineLibrary.supported) {
-    offlineLibrary.setStatus('このブラウザでは自動保存を利用できないよ。');
-  } else {
-    navigator.serviceWorker.register('/sw.js').catch(() => {
-      offlineLibrary.setStatus('オフラインで開くための準備に失敗したよ。');
-    });
+  if (offlineLibrary.supported) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
     navigator.storage?.persist?.().catch(() => {});
     try {
       const saved = await catalogSnapshot();
@@ -676,24 +667,21 @@ async function init() {
         renderCatalog();
       }
     } catch {}
-    await offlineLibrary.ready;
-    if (catalogReady || Object.keys(offline).length) renderCatalog();
-    if (!navigator.onLine) offlineLibrary.disconnect();
+    offlineLibrary.ready.then(() => {
+      if (!catalogReady && Object.keys(offline).length) renderCatalog();
+    });
   }
   refreshCatalog();
 }
 window.addEventListener('hashchange', () => renderRoute());
 window.addEventListener('online', () => {
+  offlineLibrary.resume();
   if (refreshing) refreshing.then(refreshCatalog);
   else refreshCatalog();
 });
 window.addEventListener('offline', () => {
-  $('offline-sync').disabled = true;
+  catalogRequest?.abort();
   offlineLibrary.disconnect();
-});
-$('offline-sync').addEventListener('click', () => {
-  navigator.storage?.persist?.().catch(() => {});
-  refreshCatalog();
 });
 setInterval(() => { if (!document.hidden) refreshCatalog(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshCatalog(); });

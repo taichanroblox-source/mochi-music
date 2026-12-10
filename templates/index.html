@@ -45,15 +45,10 @@
 <section class="library" aria-labelledby="section-title">
 <button id="playlist-back" class="outline playlist-back" type="button" hidden>{{ icon("arrow", "icon-mirror") }} プレイリスト一覧へ</button>
 <div class="section-head"><h2 id="section-title" tabindex="-1">最近追加された曲</h2><span id="count"></span></div>
-<section id="offline-panel" class="offline-panel" aria-label="オフライン保存">
-<div class="offline-detail">
-<strong>オフライン保存</strong>
-<span id="offline-count">0 / 0 曲 · 0 MiB</span>
-<progress id="offline-progress" value="0" max="1" aria-label="オフライン保存の進み具合"></progress>
-<small id="offline-status" role="status">自動保存を準備中…</small>
+<div id="offline-panel" class="offline-panel" hidden>
+<small id="offline-count" role="status"></small>
+<progress id="offline-progress" value="0" max="1" aria-label="自動保存の進み具合"></progress>
 </div>
-<button id="offline-sync" class="outline" type="button">今すぐ同期</button>
-</section>
 <div id="playlist-tools" hidden>
 <form id="new-playlist" class="playlist-form">
 <label for="playlist-name">新しいプレイリスト</label>

@@ -1,7 +1,7 @@
 'use strict';
 
 // Bump the shell version when deploying changes to its files.
-const shell = 'mochi-shell-v11';
+const shell = 'mochi-shell-v12';
 const coverCache = 'mochi-covers-v1';
 const coverLimit = 160;
 const catalogCache = 'mochi-catalog-v1';
@@ -139,6 +139,17 @@ async function savedMedia(request, url, event) {
   try {
     const cache = await caches.open(audioCache);
     saved = await cache.match(cover ? request : key);
+    if (!saved && cover && url.searchParams.has('v')) {
+      const legacy = await cache.match(key);
+      if (legacy) {
+        const audio = await cache.match(url.pathname.replace(/cover$/, 'audio'));
+        const metadata = audio?.headers.get('X-Mochi-Track');
+        audio?.body?.cancel().catch(() => {});
+        const track = metadata && JSON.parse(decodeURIComponent(metadata));
+        if (track?.cover === url.searchParams.get('v')) saved = legacy;
+        else legacy.body?.cancel().catch(() => {});
+      }
+    }
   } catch {}
   if (!saved) {
     if (cover && url.searchParams.has('v')) return cachedCover(request, event);
