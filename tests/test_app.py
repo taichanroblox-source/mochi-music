@@ -59,6 +59,24 @@ def test_public_shell(client):
         assert client.get(f"/static/icon-{size}.png").mimetype == "image/png"
 
 
+def test_catalog_etag_changes_when_track_metadata_changes(client):
+    csrf = login(client)
+    assert upload(client, csrf).status_code == 303
+    first = client.get("/api/tracks")
+    headers = {"If-None-Match": first.headers["ETag"]}
+    assert client.get("/api/tracks", headers=headers).status_code == 304
+
+    track_id = first.json[0]["id"]
+    updated = client.post(f"/admin/tracks/{track_id}/edit", data={
+        "csrf": csrf, "title": "新しい曲名", "artist": "mochi",
+    })
+    assert updated.status_code == 303
+    second = client.get("/api/tracks", headers=headers)
+    assert second.status_code == 200
+    assert second.json[0]["title"] == "新しい曲名"
+    assert second.headers["ETag"] != headers["If-None-Match"]
+
+
 def test_auth_and_csrf(client):
     assert client.post("/admin/tracks").location == "/admin/login"
     login_page = client.get("/admin/login")

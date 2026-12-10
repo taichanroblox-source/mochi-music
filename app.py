@@ -115,7 +115,10 @@ def create_app(config=None):
 
     @app.get("/api/tracks")
     def tracks():
-        return jsonify(catalog.list_tracks())
+        response = jsonify(catalog.list_tracks())
+        response.add_etag()
+        response.cache_control.no_cache = True
+        return response.make_conditional(request)
 
     def track_or_404(track_id):
         track = catalog.get(str(track_id))
