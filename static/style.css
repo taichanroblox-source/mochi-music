@@ -978,3 +978,40 @@ dialog::backdrop {
     opacity: 0.35;
   }
 }
+
+.offline-panel {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .25rem .65rem;
+  margin-block: 0 .65rem;
+}
+.offline-panel progress {
+  width: 6rem;
+  height: .4rem;
+  accent-color: var(--accent);
+}
+.offline-panel[hidden] {
+  display: none;
+}
+
+.admin-backup {
+  display: grid;
+  gap: 1rem;
+}
+.admin-backup h2, .admin-backup p {
+  margin: 0;
+}
+.admin-backup form {
+  display: grid;
+  gap: .6rem;
+  justify-items: start;
+  min-width: 0;
+}
+.admin-backup input[type="file"], .admin-backup progress {
+  max-width: 100%;
+}
+.admin-backup progress {
+  width: 100%;
+  accent-color: var(--accent);
+}

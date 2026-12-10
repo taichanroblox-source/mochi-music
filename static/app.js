@@ -5,8 +5,6 @@ const audio = $('audio');
 const seek = $('seek');
 const dialog = $('playlist-dialog');
 const prefix = 'mochi.';
-const audioCache = 'mochi-audio-v1';
-const catalogCache = 'mochi-catalog-v1';
 
 function read(key, fallback) {
   try {
@@ -26,6 +24,7 @@ function write(key, value) {
 
 let tracks = [];
 let offline = {};
+let offlineSaving = false;
 let favorites = read('favorites', []);
 let playlists = read('playlists', []);
 let history = read('history', []);
@@ -53,11 +52,6 @@ function notice(message) {
 function formatTime(seconds) {
   const value = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
   return Math.floor(value / 60) + ':' + String(value % 60).padStart(2, '0');
-}
-
-function mediaUrl(track, kind) {
-  const path = '/media/' + track.id + '/' + kind;
-  return kind === 'cover' && track.cover ? path + '?v=' + encodeURIComponent(track.cover) : path;
 }
 
 function element(tag, className, text) {
@@ -169,6 +163,7 @@ function render() {
     offline: 'オフライン', playlists: 'プレイリスト'};
   const searching = Boolean($('search').value.trim());
   $('hero').hidden = view !== 'all' || searching;
+  updateOfflineVisibility();
   const selected = view === 'playlists' ? playlists.find(item => item.id === playlistId) : null;
   const gallery = view === 'playlists' && !selected;
   $('section-title').textContent = selected ? selected.name : searching && !gallery ? '検索結果' : titles[view];
@@ -196,7 +191,7 @@ function render() {
     all: 'まだ曲が登録されていないよ。',
     favorites: 'ハートを押した曲がここに並ぶよ。',
     history: '再生した曲がここに並ぶよ。',
-    offline: '曲の「オフライン保存」を押すと、ネットなしでも聴けるよ。',
+    offline: '自動保存された曲がここに並ぶよ。',
     playlists: playlistId ? 'ここに追加した曲が表示されるよ。' : 'プレイリストを作ると、ここから曲をまとめて聴けるよ。',
   };
   let message = searching ? '一致する曲が見つからなかったよ。' : messages[view];
@@ -254,9 +249,6 @@ function trackRow(track, results) {
   add.append(element('span', '', '追加'));
   actions.append(add);
   row.dataset.trackId = track.id;
-  const saved = Boolean(offline[track.id]);
-  actions.append(iconButton(saved ? 'saved' : 'offline', saved ? 'オフライン保存を解除' : 'オフライン保存',
-    event => toggleOffline(track, event.currentTarget), saved));
   const link = element('a', 'download-link');
   link.append(icon('download'), element('span', '', 'MP3'));
   link.href = mediaUrl(track, 'download');
@@ -368,60 +360,6 @@ $('new-playlist').addEventListener('submit', event => {
   changeView('playlists', playlist.id);
 });
 
-async function getOffline(cache) {
-  const keys = await cache.keys();
-  const entries = await Promise.all(keys.filter(key => new URL(key.url).pathname.endsWith('/audio')).map(async key => {
-    const response = await cache.match(key);
-    const metadata = response?.headers.get('X-Mochi-Track');
-    return metadata ? JSON.parse(decodeURIComponent(metadata)) : null;
-  }));
-  return Object.fromEntries(entries.filter(Boolean).map(track => [track.id, track]));
-}
-
-async function toggleOffline(track, control) {
-  if (!('serviceWorker' in navigator) || !('caches' in window) || !navigator.serviceWorker.controller) {
-    notice('オフライン機能を準備中だよ。少し待ってから試してね。');
-    return;
-  }
-  control.disabled = true;
-  try {
-    const cache = await caches.open(audioCache);
-    const url = mediaUrl(track, 'audio');
-    if (offline[track.id]) {
-      await cache.delete(url);
-      await cache.delete(mediaUrl(track, 'cover'));
-      await cache.delete('/media/' + track.id + '/cover');
-      notice('オフライン保存を解除したよ。');
-    } else {
-      const response = await fetch(url, {cache: 'no-store'});
-      if (response.status !== 200 || !response.body ||
-          !response.headers.get('Content-Type')?.startsWith('audio/mpeg')) {
-        throw new Error('Audio unavailable');
-      }
-      const headers = new Headers(response.headers);
-      headers.set('X-Mochi-Track', encodeURIComponent(JSON.stringify(track)));
-      await cache.put(url, new Response(response.body, {headers}));
-      if (track.cover) {
-        try {
-          const jacket = await fetch(mediaUrl(track, 'cover'));
-          if (jacket.ok && jacket.headers.get('Content-Type')?.startsWith('image/jpeg')) {
-            await cache.put(mediaUrl(track, 'cover'), jacket);
-          }
-        } catch {
-          // Audio is already saved. The default cover still works.
-        }
-      }
-      notice('オフラインで聴けるようになったよ。');
-    }
-    offline = await getOffline(cache);
-    render();
-  } catch {
-    notice('保存できなかったよ。通信や端末の空き容量を確認してね。');
-  } finally {
-    control.disabled = false;
-  }
-}
-
 function loadTrack(track, position = 0) {
   active = track;
   pendingPosition = position;
@@ -431,10 +369,14 @@ function loadTrack(track, position = 0) {
     audio.removeAttribute('src');
     audio.load();
   }
+  updateNowPlaying(track);
+  syncTimeline(position, track.duration);
+}
+
+function updateNowPlaying(track) {
   $('now-title').textContent = track.title;
   $('now-artist').textContent = track.artist;
   coverFor($('now-cover'), track);
-  syncTimeline(position, track.duration);
   if ('mediaSession' in navigator && 'MediaMetadata' in window) {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: track.title, artist: track.artist,
@@ -445,7 +387,10 @@ function loadTrack(track, position = 0) {
 
 function playTrack(track) {
   if (track.id !== active?.id) loadTrack(track);
-  if (!audio.hasAttribute('src') || audio.error) audio.src = mediaUrl(track, 'audio');
+  if (!audio.hasAttribute('src') || audio.error) {
+    offlineLibrary.prioritize(track);
+    audio.src = mediaUrl(track, 'audio');
+  }
   audio.play().catch(error => {
     if (active?.id === track.id && error.name !== 'AbortError') notice('曲を再生できなかったよ。通信を確認してね。');
   });
@@ -537,6 +482,7 @@ audio.addEventListener('timeupdate', () => {
   }
 });
 audio.addEventListener('playing', () => {
+  offlineLibrary.resumePlaybackSync();
   if (!active) return;
   history = [active.id, ...history.filter(id => id !== active.id)].slice(0, 100);
   write('history', history);
@@ -547,7 +493,7 @@ function updatePlaybackControls() {
   const play = $('play');
   setIcon(play, audio.paused ? 'play' : 'pause');
   play.setAttribute('aria-label', audio.paused ? '再生' : '一時停止');
-  for (const main of $('tracks').querySelectorAll('[data-track-id]')) {
+  for (const main of $('tracks').querySelectorAll('.track-main[data-track-id]')) {
     const playing = main.dataset.trackId === active?.id && !audio.paused;
     const label = (playing ? '一時停止 ' : '再生 ') + main.dataset.title;
     if (main.title === label) continue;
@@ -633,56 +579,110 @@ function renderCatalog() {
   render();
 }
 
-async function refreshCatalog() {
-  const cached = (async () => {
-    if (!('caches' in window) || catalogReady) return;
+function updateOfflineVisibility() {
+  $('offline-panel').hidden = !offlineSaving || !['all', 'offline'].includes(view);
+}
+
+function showOfflineProgress({saved, complete, total, saving}) {
+  const previous = offline;
+  offline = saved;
+  offlineSaving = saving;
+  updateOfflineVisibility();
+  if (saving) {
+    const progress = $('offline-progress');
+    progress.max = total;
+    progress.value = complete;
+    const message = '自動保存中 · ' + complete + ' / ' + total + ' 曲';
+    if ($('offline-count').textContent !== message) $('offline-count').textContent = message;
+  }
+  if (view === 'offline' && Object.keys(saved).some(id => !previous[id])) render();
+}
+
+const offlineLibrary = createOfflineLibrary(showOfflineProgress);
+let refreshing;
+let catalogRequest;
+let catalogETag;
+
+function refreshCatalog() {
+  if (refreshing) return refreshing;
+  if (!navigator.onLine) return;
+  catalogRequest = new AbortController();
+  const request = catalogRequest;
+  const timeout = setTimeout(() => request.abort(), 45000);
+  refreshing = (async () => {
     try {
-      const cache = await caches.open(catalogCache);
-      const response = await cache.match('/api/tracks') ||
-        await (await caches.open('mochi-shell-v1')).match('/api/tracks');
-      const saved = await response?.json();
-      if (!catalogReady && Array.isArray(saved)) {
-        tracks = saved;
+      const response = await fetch('/api/tracks', {
+        cache: 'no-store', signal: request.signal,
+        headers: catalogETag ? {'If-None-Match': catalogETag} : {},
+      });
+      if (response.status === 304 && catalogETag) {
+        offlineLibrary.sync(tracks);
+        return;
+      }
+      if (!response.ok) throw new Error('Catalog unavailable');
+      const copy = response.clone();
+      const fresh = await response.json();
+      if (!Array.isArray(fresh)) throw new Error('Invalid catalog');
+      const changed = !catalogReady || catalogError || JSON.stringify(tracks) !== JSON.stringify(fresh);
+      tracks = fresh;
+      catalogETag = response.headers.get('ETag');
+      catalogError = false;
+      if (changed) {
+        const current = active && tracks.find(track => track.id === active.id);
+        if (current && JSON.stringify(active) !== JSON.stringify(current)) {
+          active = current;
+          updateNowPlaying(active);
+        }
         renderCatalog();
       }
-    } catch {}
+      if (offlineLibrary.supported) {
+        try { await (await caches.open(catalogCache)).put('/api/tracks', copy); } catch {}
+      }
+      offlineLibrary.sync(fresh);
+    } catch {
+      if (!catalogReady) {
+        catalogError = true;
+        renderCatalog();
+      }
+    } finally {
+      clearTimeout(timeout);
+      refreshing = null;
+      catalogRequest = null;
+    }
   })();
-
-  try {
-    const response = await fetch('/api/tracks', {cache: 'no-cache'});
-    if (!response.ok) throw new Error('Catalog unavailable');
-    const copy = response.clone();
-    const fresh = await response.json();
-    if (!Array.isArray(fresh)) throw new Error('Invalid catalog');
-    const changed = !catalogReady || JSON.stringify(tracks) !== JSON.stringify(fresh);
-    tracks = fresh;
-    catalogError = false;
-    if (changed) renderCatalog();
-    if ('caches' in window) {
-      try { await (await caches.open(catalogCache)).put('/api/tracks', copy); } catch {}
-    }
-  } catch {
-    await cached;
-    if (!catalogReady) {
-      catalogError = true;
-      renderCatalog();
-    }
-  }
+  return refreshing;
 }
 
 async function init() {
   renderRoute(false);
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-  refreshCatalog();
-  if ('caches' in window) {
-    try { offline = await getOffline(await caches.open(audioCache)); } catch {}
-    if (catalogReady || Object.keys(offline).length) {
-      const position = read('position', null);
-      if (offline[position?.id] && !active) loadTrack(offline[position.id], position.seconds);
-      render();
-    }
+  if (offlineLibrary.supported) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.storage?.persist?.().catch(() => {});
+    try {
+      const saved = await catalogSnapshot();
+      if (saved) {
+        tracks = saved.tracks;
+        catalogETag = saved.etag;
+        offlineLibrary.setCatalog(tracks);
+        renderCatalog();
+      }
+    } catch {}
+    offlineLibrary.ready.then(() => {
+      if (!catalogReady && Object.keys(offline).length) renderCatalog();
+    });
   }
+  refreshCatalog();
 }
 window.addEventListener('hashchange', () => renderRoute());
-window.addEventListener('online', refreshCatalog);
+window.addEventListener('online', () => {
+  offlineLibrary.resume();
+  if (refreshing) refreshing.then(refreshCatalog);
+  else refreshCatalog();
+});
+window.addEventListener('offline', () => {
+  catalogRequest?.abort();
+  offlineLibrary.disconnect();
+});
+setInterval(() => { if (!document.hidden) refreshCatalog(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshCatalog(); });
 init();

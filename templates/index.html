@@ -9,6 +9,7 @@
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
 <link rel="stylesheet" href="/static/style.css">
+<script src="/static/offline.js" defer></script>
 <script src="/static/app.js" defer></script>
 </head>
 <body>
@@ -44,6 +45,10 @@
 <section class="library" aria-labelledby="section-title">
 <button id="playlist-back" class="outline playlist-back" type="button" hidden>{{ icon("arrow", "icon-mirror") }} プレイリスト一覧へ</button>
 <div class="section-head"><h2 id="section-title" tabindex="-1">最近追加された曲</h2><span id="count"></span></div>
+<div id="offline-panel" class="offline-panel" hidden>
+<small id="offline-count" role="status"></small>
+<progress id="offline-progress" value="0" max="1" aria-label="自動保存の進み具合"></progress>
+</div>
 <div id="playlist-tools" hidden>
 <form id="new-playlist" class="playlist-form">
 <label for="playlist-name">新しいプレイリスト</label>

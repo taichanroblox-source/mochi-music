@@ -1,14 +1,17 @@
 import hmac
+import json
 import os
 import secrets
+import shutil
 import tempfile
 from functools import wraps
 from pathlib import Path
 from urllib.parse import urlsplit
+from zipfile import BadZipFile, ZipFile
 from uuid import uuid4
 
 from flask import (
-    Flask, abort, jsonify, redirect, render_template, request,
+    Flask, Response, abort, jsonify, redirect, render_template, request,
     send_file, session, url_for,
 )
 from mutagen import MutagenError
@@ -16,6 +19,7 @@ from mutagen.mp3 import MP3
 from PIL import Image
 from werkzeug.security import check_password_hash
 
+from backup import InvalidBackup, load_manifest, restore_track, write_backup
 from storage import Catalog, LocalMedia, SupabaseMedia
 
 
@@ -85,11 +89,11 @@ def create_app(config=None):
     def csrf_token():
         return session.setdefault("csrf", secrets.token_urlsafe(32))
 
-    def check_csrf():
+    def check_csrf(submitted=None):
         token = session.get("csrf")
-        if not token or not hmac.compare_digest(
-            token.encode(), request.form.get("csrf", "").encode()
-        ):
+        if submitted is None:
+            submitted = request.form.get("csrf", "")
+        if not token or not hmac.compare_digest(token.encode(), submitted.encode()):
             abort(400, "フォームを開き直してね。")
 
     def admin_only(view):
@@ -115,7 +119,10 @@ def create_app(config=None):
 
     @app.get("/api/tracks")
     def tracks():
-        return jsonify(catalog.list_tracks())
+        response = jsonify(catalog.list_tracks())
+        response.add_etag()
+        response.cache_control.no_cache = True
+        return response.make_conditional(request)
 
     def track_or_404(track_id):
         track = catalog.get(str(track_id))
@@ -168,6 +175,74 @@ def create_app(config=None):
         if not session.get("admin"):
             return redirect(url_for("login"))
         return render_template("admin.html", tracks=catalog.list_tracks(), csrf=csrf_token())
+
+    @app.post("/admin/backup")
+    @admin_only
+    def download_backup():
+        archive = tempfile.TemporaryFile()
+        try:
+            write_backup(archive, catalog.list_tracks(), media)
+            size = archive.tell()
+            archive.seek(0)
+            response = send_file(
+                archive, mimetype="application/zip", as_attachment=True,
+                download_name="mochi-music-backup.zip",
+            )
+            response.content_length = size
+            return response
+        except Exception:
+            archive.close()
+            app.logger.exception("Could not export music backup")
+            return jsonify(error="ZIPを作成できなかったよ。曲や画像がStorageにあるか確認してね。"), 500
+
+    @app.post("/admin/restore")
+    def restore_backup():
+        if not session.get("admin"):
+            return redirect(url_for("login"))
+        request.max_content_length = 2 * 1024**3
+        check_csrf(request.headers.get("X-CSRF-Token", ""))
+        if request.mimetype != "application/zip":
+            return jsonify(error="バックアップZIPを選んでね。"), 400
+        uploaded_archive = tempfile.TemporaryFile()
+        try:
+            shutil.copyfileobj(request.stream, uploaded_archive, length=64 * 1024)
+            uploaded_archive.seek(0)
+        except Exception:
+            uploaded_archive.close()
+            raise
+
+        def progress():
+            restored = skipped = processed = total = 0
+
+            def event(**fields):
+                return json.dumps(dict(restored=restored, skipped=skipped,
+                                       processed=processed, total=total, **fields),
+                                  ensure_ascii=False) + "\n"
+
+            try:
+                with ZipFile(uploaded_archive) as archive:
+                    tracks = load_manifest(archive)
+                    total = len(tracks)
+                    yield event()
+                    for track in tracks:
+                        if restore_track(archive, catalog, media, track):
+                            restored += 1
+                        else:
+                            skipped += 1
+                        processed += 1
+                        yield event()
+                yield event(done=True)
+            except (InvalidBackup, BadZipFile) as error:
+                yield event(error=str(error) if isinstance(error, InvalidBackup)
+                            else "有効なバックアップZIPを選んでね。")
+            except Exception:
+                app.logger.exception("Could not restore music backup")
+                yield event(error="復元中にエラーが起きたよ。同じZIPで再試行できるよ。")
+
+        response = Response(progress(), mimetype="application/x-ndjson",
+                            headers={"X-Accel-Buffering": "no"})
+        response.call_on_close(uploaded_archive.close)
+        return response
 
     @app.post("/admin/logout")
     @admin_only

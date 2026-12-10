@@ -1,11 +1,12 @@
 'use strict';
 
 // Bump the shell version when deploying changes to its files.
-const shell = 'mochi-shell-v9';
+const shell = 'mochi-shell-v12';
 const coverCache = 'mochi-covers-v1';
 const coverLimit = 160;
+const catalogCache = 'mochi-catalog-v1';
 const audioCache = 'mochi-audio-v1';
-const assets = ['/', '/static/style.css', '/static/app.js', '/static/manifest.webmanifest',
+const assets = ['/', '/static/style.css', '/static/app.js', '/static/offline.js', '/static/manifest.webmanifest',
   '/static/icon.svg', '/static/icon-192.png', '/static/icon-512.png'];
 
 self.addEventListener('install', event => {
@@ -137,7 +138,18 @@ async function savedMedia(request, url, event) {
   let saved;
   try {
     const cache = await caches.open(audioCache);
-    saved = cover ? await cache.match(request) || await cache.match(key) : await cache.match(key);
+    saved = await cache.match(cover ? request : key);
+    if (!saved && cover && url.searchParams.has('v')) {
+      const legacy = await cache.match(key);
+      if (legacy) {
+        const audio = await cache.match(url.pathname.replace(/cover$/, 'audio'));
+        const metadata = audio?.headers.get('X-Mochi-Track');
+        audio?.body?.cancel().catch(() => {});
+        const track = metadata && JSON.parse(decodeURIComponent(metadata));
+        if (track?.cover === url.searchParams.get('v')) saved = legacy;
+        else legacy.body?.cancel().catch(() => {});
+      }
+    }
   } catch {}
   if (!saved) {
     if (cover && url.searchParams.has('v')) return cachedCover(request, event);
@@ -149,7 +161,12 @@ async function savedMedia(request, url, event) {
   const metadata = headers.get('X-Mochi-Track');
   headers.delete('X-Mochi-Track');
   if (download && metadata) {
-    const track = JSON.parse(decodeURIComponent(metadata));
+    let track = JSON.parse(decodeURIComponent(metadata));
+    try {
+      const catalog = await (await caches.open(catalogCache)).match('/api/tracks');
+      const current = (await catalog?.json())?.find(item => item.id === track.id);
+      if (current) track = current;
+    } catch {}
     const name = encodeURIComponent(track.title + '.mp3').replace(/['()]/g, c => '%' + c.charCodeAt(0).toString(16));
     headers.set('Content-Disposition', "attachment; filename*=UTF-8''" + name);
   }

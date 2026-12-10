@@ -6,6 +6,7 @@
 <title>管理画面 | mochi-music</title>
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/style.css">
+{% if not login %}<script src="/static/admin-backup.js" defer></script>{% endif %}
 </head>
 <body>
 {% from "icons.html" import icon, icon_definitions %}
@@ -32,6 +33,21 @@
 <label class="rights"><input type="checkbox" name="rights" value="yes" required> 配信とMP3再配布の許諾を得ている</label>
 <button>公開する</button>
 </form>
+<section class="panel admin-backup" aria-labelledby="backup-title">
+<h2 id="backup-title">バックアップ・復元</h2>
+<form id="backup-download" action="{{ url_for('download_backup') }}" method="post">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<button type="submit">全データをZIPでダウンロード</button>
+</form>
+<form id="backup-restore" action="{{ url_for('restore_backup') }}" method="post" enctype="multipart/form-data">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<label>バックアップZIP（最大2 GiB）<input type="file" name="backup" accept=".zip,application/zip" required></label>
+<button class="outline" type="submit">ZIPから復元</button>
+</form>
+<progress id="backup-progress" aria-label="バックアップ・復元の進み具合" hidden></progress>
+<p id="backup-status" role="status" hidden></p>
+<p id="backup-reload" hidden><a href="{{ url_for('admin') }}">管理画面を更新して曲一覧を見る</a></p>
+</section>
 <h2>公開中の曲</h2>
 {% for track in tracks %}
 <article class="panel">
